@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')]
-    [string]$Version = "1.0.3",
+    [string]$Version = "1.0.5",
     [string]$PrivateKeyPath = "",
     [string]$SigningToolsDirectory = "",
     [switch]$SkipValidation

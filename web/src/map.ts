@@ -535,11 +535,14 @@ export class TacticalMap {
       layer = L.polyline(marker.polyline.map((point): L.LatLngTuple => [point.y, point.x]), pathOptions);
     } else if (marker.kind === "icon") {
       const icon = createArmaMarkerIcon(marker, this.#sessionToken, color);
+      // Metis draws several markers at one position. A frame refreshed on its
+      // own must stay behind the existing black modifiers and character layers.
+      const isMetisFrame = /^mts_(?:blu|red|neu|unk)(?:dash)?_(?:vanilla_)?frameshape$/i.test(marker.marker_type);
       layer = L.marker([marker.position.y, marker.position.x], {
         icon,
         interactive: false,
         keyboard: false,
-        zIndexOffset: marker.marker_type.startsWith("ctab_user_") ? 700 : 600
+        zIndexOffset: marker.marker_type.startsWith("ctab_user_") ? 700 : isMetisFrame ? 590 : 600
       });
     } else {
       layer = L.circleMarker([marker.position.y, marker.position.x], {
@@ -560,7 +563,7 @@ export class TacticalMap {
       layer.bindTooltip(label, {
         permanent: true,
         direction: "right",
-        offset: [10, 0],
+        offset: [marker.kind === "icon" ? Math.max(10, markerPixelSize(marker.size.x, marker.icon_size) / 2) : 10, 0],
         className: "arma-marker-label"
       });
     }
@@ -680,6 +683,14 @@ export function createCtabEntityIcon(entity: TacticalEntity, sessionToken: strin
     root.append(overlay);
   }
 
+  if (entity.is_ai === true) {
+    const badge = document.createElement("span");
+    badge.className = "ctab-bft-ai-badge";
+    badge.textContent = "AI";
+    badge.setAttribute("aria-label", "AI-controlled contact");
+    root.append(badge);
+  }
+
   const label = document.createElement("span");
   label.className = "ctab-bft-label";
   label.textContent = entity.label;
@@ -782,8 +793,8 @@ export function createArmaMarkerIcon(
   sessionToken: string,
   color = resolveMarkerColor(marker.color)
 ): L.DivIcon {
-  const width = markerPixelSize(marker.size.x);
-  const height = markerPixelSize(marker.size.y);
+  const width = markerPixelSize(marker.size.x, marker.icon_size);
+  const height = markerPixelSize(marker.size.y, marker.icon_size);
   const root = document.createElement("span");
   root.className = "arma-marker-icon";
   root.style.width = `${width}px`;
@@ -920,8 +931,8 @@ function ctabMarkerFallbackLabel(markerType: string): string | null {
   return match?.[1] ?? null;
 }
 
-function markerPixelSize(scale: number): number {
-  return Math.round(32 * Math.max(0.5, Math.min(3, scale)));
+function markerPixelSize(scale: number, iconSize = 32): number {
+  return Math.round(Math.min(2_048, iconSize * Math.max(0, scale)));
 }
 
 function normalizeDirection(direction: number): number {
@@ -954,6 +965,7 @@ function emptyTileDataUrl(): string {
 function entityVisualSignature(entity: TacticalEntity): string {
   return [
     entity.kind,
+    entity.is_ai === true ? "ai" : "player",
     entity.label,
     entity.side,
     entity.color,

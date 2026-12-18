@@ -42,6 +42,59 @@ const fixture = {
 };
 
 describe("snapshot parser", () => {
+  it("preserves configured marker sizes in snapshots and deltas with a vanilla legacy default", () => {
+    expect(parseSnapshotEnvelope(fixture)?.payload.markers[0]?.icon_size).toBe(32);
+    const marker = { ...fixture.payload.markers[0]!, icon_size: 256 };
+    expect(parseSnapshotEnvelope({ ...fixture, payload: { ...fixture.payload, markers: [marker] } })?.payload.markers[0]?.icon_size).toBe(256);
+    const delta = parseTacticalEnvelope({ ...fixture, type: "marker_delta", payload: { updated: [marker], removed: [] } });
+    if (delta?.type !== "marker_delta") throw new Error("marker update rejected");
+    expect(delta.payload.updated[0]?.icon_size).toBe(256);
+    for (const iconSize of [null, "256", -1, 0, 1025, Infinity, NaN]) {
+      expect(parseSnapshotEnvelope({ ...fixture, payload: { ...fixture.payload, markers: [{ ...marker, icon_size: iconSize }] } })).toBeNull();
+    }
+  });
+
+  it("bounds split-snapshot counts and rejects incomplete or undersized count metadata", () => {
+    for (const snapshotCounts of [
+      null, {}, { entities: -1, markers: 1 }, { entities: 0, markers: 1 },
+      { entities: 2049, markers: 1 }, { entities: 1, markers: 4097 },
+      { entities: "1", markers: 1 }, { entities: 1, markers: 1.5 }
+    ]) {
+      expect(parseSnapshotEnvelope({
+        ...fixture, payload: { ...fixture.payload, snapshot_counts: snapshotCounts }
+      })).toBeNull();
+    }
+    expect(parseSnapshotEnvelope({
+      ...fixture, payload: { ...fixture.payload, snapshot_counts: { entities: 2048, markers: 4096 } }
+    })?.payload.snapshot_counts).toEqual({ entities: 2048, markers: 4096 });
+  });
+
+  it.each([true, false])("preserves AI classification %s in snapshots and entity deltas", (isAi) => {
+    const contact = { ...fixture.payload.entities[0]!, kind: "bft_unit", is_ai: isAi };
+    const parsed = parseSnapshotEnvelope({
+      ...fixture, payload: { ...fixture.payload, entities: [contact] }
+    });
+    expect(parsed?.payload.entities[0]?.is_ai).toBe(isAi);
+    const delta = parseTacticalEnvelope({
+      ...fixture, type: "entity_delta", payload: { updated: [contact], removed: [] }
+    });
+    expect(delta?.type).toBe("entity_delta");
+    if (delta?.type === "entity_delta") expect(delta.payload.updated[0]?.is_ai).toBe(isAi);
+  });
+
+  it("keeps legacy contacts visible and rejects non-boolean AI classification", () => {
+    expect(parseSnapshotEnvelope(fixture)?.payload.entities[0]?.is_ai).toBe(false);
+    for (const isAi of ["false", "true", 0, 1, null, {}]) {
+      const contact = { ...fixture.payload.entities[0]!, is_ai: isAi };
+      expect(parseSnapshotEnvelope({
+        ...fixture, payload: { ...fixture.payload, entities: [contact] }
+      })).toBeNull();
+      expect(parseTacticalEnvelope({
+        ...fixture, type: "entity_delta", payload: { updated: [contact], removed: [] }
+      })).toBeNull();
+    }
+  });
+
   it("accepts the phase 1 fixture", () => {
     expect(parseSnapshotEnvelope(fixture)?.payload.entities).toHaveLength(1);
   });

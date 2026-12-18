@@ -30,6 +30,7 @@ private _playerRecord = createHashMapFromArray [
     ["id", "player-local"],
     ["label", _playerLabel select [0, 512]],
     ["kind", "player"],
+    ["is_ai", false],
     ["position", createHashMapFromArray [["x", _playerPosition select 0], ["y", _playerPosition select 1]]],
     ["direction", getDirVisual player],
     ["side", _sideName],

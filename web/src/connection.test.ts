@@ -26,6 +26,27 @@ beforeEach(() => { vi.useFakeTimers(); FakeSocket.instances = []; vi.stubGlobal(
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe("local stream recovery", () => {
+  it("keeps the existing inventory until a chunked checkpoint completes", () => {
+    const receive = vi.fn();
+    const stop = connectTacticalStream("a".repeat(64), { onEnvelope: receive, onStatus: vi.fn() });
+    const socket = FakeSocket.instances[0]!;
+    socket.receive(snapshot);
+    socket.receive({ ...snapshot, sequence: 101,
+      payload: { ...snapshot.payload, entities: [], snapshot_counts: { entities: 1, markers: 0 } }
+    });
+    socket.receive({ protocol_version: 1, session_id: "session-a", sequence: 102,
+      type: "heartbeat", payload: { uptime_ms: 1000 } });
+    expect(receive).toHaveBeenCalledTimes(1);
+    socket.receive({ ...snapshot, sequence: 103, type: "entity_delta", payload: {
+      updated: [{ id: "player", label: "You", kind: "player", position: { x: 1, y: 2 }, direction: 0,
+        side: "west", color: "#00ccff", icon_path: "", overlay_icon_path: "" }], removed: []
+    } });
+    expect(receive).toHaveBeenCalledTimes(2);
+    expect(receive.mock.calls[1]?.[0].payload.entities).toHaveLength(1);
+    expect(receive.mock.calls[1]?.[1]).toBe(false);
+    stop();
+  });
+
   it("reconnects, authenticates again, and replaces state even if the new sequence is lower", () => {
     let state: LiveState | null = null;
     const receive = vi.fn((envelope, firstSnapshot) => {

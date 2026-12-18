@@ -44,6 +44,16 @@ pub struct SessionSnapshot {
     pub terrain: TerrainInfo,
     pub entities: Vec<TacticalEntity>,
     pub markers: Vec<TacticalMarker>,
+    /// Total inventory of a split snapshot. Publish it only after both counts arrive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshot_counts: Option<SnapshotCounts>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SnapshotCounts {
+    pub entities: usize,
+    pub markers: usize,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,6 +90,10 @@ pub struct TacticalEntity {
     pub id: String,
     pub label: String,
     pub kind: EntityKind,
+    /// True for contacts without a human member, crew member, or active UAV operator.
+    /// Older exporters omit this field; keep their contacts visible by default.
+    #[serde(default)]
+    pub is_ai: bool,
     pub position: Point2,
     pub direction: f64,
     pub side: Side,
@@ -125,6 +139,9 @@ pub struct TacticalMarker {
     pub alpha: f64,
     pub marker_type: String,
     pub icon_path: String,
+    /// Configured CfgMarkers canvas size, before the per-marker scale multiplier.
+    #[serde(default = "default_icon_size")]
+    pub icon_size: f64,
     pub overlay_icon_path: String,
     pub brush: String,
     pub size: Point2,
@@ -260,6 +277,14 @@ impl SessionSnapshot {
         if self.entities.len() > MAX_ENTITIES || self.markers.len() > MAX_MARKERS {
             return Err(ValidationError::TooManyItems);
         }
+        if let Some(counts) = self.snapshot_counts
+            && (counts.entities > MAX_ENTITIES
+                || counts.markers > MAX_MARKERS
+                || counts.entities < self.entities.len()
+                || counts.markers < self.markers.len())
+        {
+            return Err(ValidationError::TooManyItems);
+        }
         for entity in &self.entities {
             entity.validate()?;
         }
@@ -311,6 +336,9 @@ impl TacticalMarker {
         }
         validate_pose(self.position, self.direction)?;
         if !self.alpha.is_finite()
+            || !self.icon_size.is_finite()
+            || self.icon_size <= 0.0
+            || self.icon_size > 1024.0
             || !(0.0..=1.0).contains(&self.alpha)
             || !self.size.x.is_finite()
             || !self.size.y.is_finite()
@@ -330,6 +358,10 @@ impl TacticalMarker {
         }
         Ok(())
     }
+}
+
+fn default_icon_size() -> f64 {
+    32.0
 }
 
 impl PositionDelta {
@@ -412,6 +444,7 @@ pub fn synthetic_snapshot() -> Envelope {
                     id: "player-local".to_owned(),
                     label: "You".to_owned(),
                     kind: EntityKind::Player,
+                    is_ai: false,
                     position: Point2 {
                         x: 12_320.0,
                         y: 15_300.0,
@@ -426,6 +459,7 @@ pub fn synthetic_snapshot() -> Envelope {
                     id: "bft-alpha-1".to_owned(),
                     label: "Alpha 1-2".to_owned(),
                     kind: EntityKind::BftUnit,
+                    is_ai: false,
                     position: Point2 {
                         x: 14_100.0,
                         y: 16_800.0,
@@ -449,6 +483,7 @@ pub fn synthetic_snapshot() -> Envelope {
                 color: "#f3ba4f".to_owned(),
                 alpha: 1.0,
                 marker_type: "mil_objective".to_owned(),
+                icon_size: default_icon_size(),
                 icon_path: r"\A3\ui_f\data\map\markers\military\objective_CA.paa".to_owned(),
                 overlay_icon_path: String::new(),
                 brush: "Solid".to_owned(),
@@ -456,6 +491,7 @@ pub fn synthetic_snapshot() -> Envelope {
                 polyline: Vec::new(),
                 channel: 0,
             }],
+            snapshot_counts: None,
         }),
     }
 }
@@ -463,6 +499,78 @@ pub fn synthetic_snapshot() -> Envelope {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn configured_marker_sizes_round_trip_and_legacy_records_use_the_vanilla_default() {
+        let mut fixture = synthetic_snapshot();
+        let TacticalMessage::SessionSnapshot(snapshot) = &mut fixture.message else {
+            unreachable!()
+        };
+        snapshot.markers[0].icon_size = 256.0;
+        fixture.validate().unwrap();
+        let mut value = serde_json::to_value(&fixture).unwrap();
+        assert_eq!(
+            serde_json::from_value::<Envelope>(value.clone()).unwrap(),
+            fixture
+        );
+        value["payload"]["markers"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("icon_size");
+        let legacy: Envelope = serde_json::from_value(value).unwrap();
+        let TacticalMessage::SessionSnapshot(snapshot) = legacy.message else {
+            unreachable!()
+        };
+        assert_eq!(snapshot.markers[0].icon_size, 32.0);
+        for invalid in [0.0, -1.0, 1025.0, f64::NAN, f64::INFINITY] {
+            let TacticalMessage::SessionSnapshot(snapshot) = &mut fixture.message else {
+                unreachable!()
+            };
+            snapshot.markers[0].icon_size = invalid;
+            assert_eq!(fixture.validate(), Err(ValidationError::InvalidNumber));
+        }
+    }
+
+    #[test]
+    fn ai_classification_round_trips_in_snapshots_and_deltas() {
+        let mut fixture = synthetic_snapshot();
+        let TacticalMessage::SessionSnapshot(snapshot) = &mut fixture.message else {
+            unreachable!()
+        };
+        snapshot.entities[1].is_ai = true;
+        let entity = snapshot.entities[1].clone();
+        let encoded = serde_json::to_string(&fixture).expect("encode AI snapshot");
+        assert_eq!(serde_json::from_str::<Envelope>(&encoded).unwrap(), fixture);
+
+        fixture.message = TacticalMessage::EntityDelta(EntityDelta {
+            updated: vec![entity],
+            removed: Vec::new(),
+        });
+        let encoded = serde_json::to_string(&fixture).expect("encode AI delta");
+        assert_eq!(serde_json::from_str::<Envelope>(&encoded).unwrap(), fixture);
+    }
+
+    #[test]
+    fn legacy_entities_default_to_visible_and_malformed_ai_flags_are_rejected() {
+        let mut value = serde_json::to_value(synthetic_snapshot()).unwrap();
+        value["payload"]["entities"][1]
+            .as_object_mut()
+            .unwrap()
+            .remove("is_ai");
+        let decoded: Envelope = serde_json::from_value(value.clone()).unwrap();
+        let TacticalMessage::SessionSnapshot(snapshot) = decoded.message else {
+            unreachable!()
+        };
+        assert!(!snapshot.entities[1].is_ai);
+        for invalid in [
+            serde_json::json!("false"),
+            serde_json::json!(0),
+            serde_json::Value::Null,
+        ] {
+            value["payload"]["entities"][1]["is_ai"] = invalid;
+            assert!(serde_json::from_value::<Envelope>(value.clone()).is_err());
+        }
+    }
 
     #[test]
     fn synthetic_fixture_round_trips_and_validates() {

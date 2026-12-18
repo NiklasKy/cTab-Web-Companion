@@ -1,4 +1,4 @@
-# cTab Web Companion Local Test v39
+# cTab Web Companion Local Test v45
 
 This is an unsigned local development build. It is not a Workshop release and has not been approved by BattlEye.
 
@@ -6,7 +6,7 @@ This is an unsigned local development build. It is not a Workshop release and ha
 
 1. Close Arma 3 and any previous `ctab-web-companion.exe` process.
 2. Keep BattlEye disabled for this local editor smoke test.
-3. In the Arma 3 Launcher, add the complete `@cTab Web Companion Test v39` folder as a local mod. Disable the Workshop copy and older cWEB test builds for this run.
+3. In the Arma 3 Launcher, add the complete `@cTab Web Companion Test v45` folder as a local mod. Disable the Workshop copy and older cWEB test builds for this run.
 4. Confirm the Arma 3 Launcher displays the 512-pixel cWEB logo without a missing-picture warning.
 5. Enable original `cTab` 2.2.2.1, cTab Devastator Edition 2.3.0.0, or the 60th Solar Detachment AuxMod together with this test mod, then start the 64-bit Arma 3 client. Load only one cTab provider at a time.
 
@@ -29,8 +29,8 @@ This is an unsigned local development build. It is not a Workshop release and ha
 15. Change a tracked group's size across the cTab team/squad/section thresholds. The black size dots must update within approximately two seconds without refreshing the page.
 16. Create cTab user markers with a group-size overlay and reported movement direction. Confirm creation, update, deletion, and browser refresh behavior.
 17. Confirm the floating top controls keep the GRP9 logo and application name on the left, equal-width map-control buttons beside them, and the local-link status on the right.
-18. Toggle **Unit panel**, **Units**, **Markers**, **Grid**, **BFT names**, and **Muted map** independently. Confirm **Center player** and **Fit terrain** remain available on wide displays.
-19. Confirm the left unit panel lists friendly groups and tracked vehicles, excludes individual squad members, and fits each consistently sized tactical symbol without clipping. Its narrow dark custom scrollbar and right content gutter must remain visible while the list scrolls, and system source text must wrap instead of widening the panel. Per-row coordinates and presence dots must not appear.
+18. Toggle **Unit panel**, **Units**, **Markers**, **Grid**, **BFT names**, and **Muted map** independently. In a narrow window, use the left/right arrows or the ordinary mouse wheel over the toolbar to reach every control, including **Center player** and **Fit terrain**. Test keyboard navigation with Tab, Left/Right, Home, and End. Widen the window and confirm the scroll arrows disappear when everything fits.
+19. Confirm the left **PLAYER UNITS** panel lists friendly groups and tracked vehicles containing a human player, excludes AI-only contacts and individual squad members, and fits each consistently sized tactical symbol without clipping. Its narrow dark custom scrollbar and right content gutter must remain visible while the list scrolls, and system source text must wrap instead of widening the panel. Per-row coordinates and presence dots must not appear.
 20. Collapse the left panel and confirm the map uses the released space. Reopen it with the floating **Units** control at the bottom-left map edge.
 21. Confirm BFT symbols use bright blue while their names remain readable in compact dark labels over both bright and dark terrain. Disabling **BFT names** must keep the symbols visible.
 22. Confirm **Muted map** darkens and desaturates only the terrain tiles without muting the grid, unit symbols, marker symbols, or labels.
@@ -40,17 +40,76 @@ This is an unsigned local development build. It is not a Workshop release and ha
 26. End the mission. The browser may remain open, but its localhost server must stop accepting connections after the 15-second heartbeat grace period.
 27. Start another mission without restarting Arma. The bridge must restart the companion and open the new protected localhost session automatically.
 
+## AI Contacts
+
+1. With BFT access, compare an AI-only group, a mixed group with an AI leader
+   and human member, an AI-crewed vehicle, and a vehicle carrying a player.
+   Only the mixed group and player vehicle belong in **PLAYER UNITS**.
+   All tracked contacts must remain on the map; AI-only contacts have an
+   **AI** badge below their normal symbol without changing their side color.
+2. Move the AI contacts, hide **BFT names**, and overlap their labels. Their
+   AI badges must remain visible. Toggle **Units** off and on: it controls
+   both player and AI contacts, and the toolbar count includes both.
+3. Enter or leave a tracked vehicle and join or leave a mixed group without
+   changing its leader or name. After the next full BFT collection (normally
+   about two seconds), the panel entry and badge must reflect the new crew
+   or membership without duplicate symbols. Refresh the browser and confirm
+   the same state is restored.
+4. A connected headless client must not count as a human group member. For a
+   tracked UAV, active human pilot or gunner control keeps it in the panel;
+   a terminal connection without an active control role does not.
+5. Repeat with original cTab, Devastator, and the 60th Solar provider. If only
+   AI contacts are available, the panel should explain that no player groups
+   or vehicles are available while the map continues displaying AI contacts.
+
+## Metis Marker Components
+
+1. Load Metis Marker (Workshop item 1508091616) with the complete matching cWEB
+   test mod. Create a hostile marker with a frame, icon, echelon, unique
+   designation, and additional information, such as a Guard Tower label.
+2. Compare Arma and cWEB: the frame, internal symbol, echelon, and character
+   textures must remain readable and aligned on the same center. Metis uses
+   256-unit icon canvases with transparent padding; these must not be reduced
+   to the vanilla 32-unit canvas.
+3. Change the scale, identity/color, modifiers, alpha, and position. Confirm
+   all components update together without leaving older symbols or labels.
+   Delete the composite marker and refresh the browser; no components remain.
+4. Compare vanilla markers and cTab user markers. Their normal dimensions,
+   overlays, colors, and behavior must remain intact. Rectangle and ellipse
+   dimensions continue to use world units rather than icon canvas dimensions.
+
+## Long Mission Titles
+
+1. Open a mission with a long name, including a name containing underscores
+   without spaces. Confirm the title wraps within the left panel across at most
+   three lines. Hover over it to read the complete name.
+2. Resize the browser to a narrow or shorter window. The system cards,
+   **Copy diagnostics**, and **Collapse panel** must stay within the panel.
+   The friendly-unit list must remain independently scrollable.
+3. Copy diagnostics, collapse the panel, and reopen it using the floating
+   **Units** control. Repeat after a mission change to check the updated title.
+
 ## Pause Menu Browser Reopen
 
 1. Close the browser tab during a running mission, press Escape, and select **OPEN cWEB**. The default browser must reopen the current localhost session with live data.
-2. Close and reopen the pause menu several times. It must contain exactly one **OPEN cWEB** button directly below **CONTINUE**, with no overlap with the vanilla controls at the tested UI scale. Expand and collapse **CONFIGURE**, return from an options dialog, and confirm the button returns below **CONTINUE** after the menu animation.
+2. Close and reopen the pause menu several times. It must contain exactly one **OPEN cWEB** button at the top right of the screen, outside the left menu list. Confirm **CONTINUE** and the menu header retain their normal positions. Expand and collapse **CONFIGURE** repeatedly, including rapid clicks, and open **GAME**, **ADDON OPTIONS**, and available ACE settings. After returning from each dialog, all entries must remain readable and clickable, and **OPEN cWEB** must stay visible without covering them. Repeat with a large UI scale and the full mod preset that previously reproduced the overlap.
 3. Repeat the browser reopen action. Each click must open one tab without resetting the mission state or revealing the browser token in the RPT.
 4. During a mission, terminate only the test companion process. Allow recovery, wait at least five seconds, terminate it again, and immediately select **OPEN cWEB**. If this action triggers recovery, it must still open exactly one tab even after the automatic replacement-tab allowance has been used.
 5. Repeat the menu checks with original cTab, Devastator Edition, and the 60th Solar AuxMod cTab provider, including a multiplayer mission. Record any UI-scale or other-mod conflicts.
 
 ## Multiplayer Reconciliation
 
-For the 1.0.3 regression check, edit the same icon label and position repeatedly,
+Load a mission with at least 1,500 markers and watch several 30-second full
+reconciliation cycles. Existing symbols must remain visible throughout chunk
+delivery; unchanged symbols and terrain must not be removed and rebuilt.
+Change and delete markers before a checkpoint, pan and zoom during delivery,
+and refresh a second browser during delivery. Both browsers must converge to
+the latest complete inventory without flashing an empty intermediate layer.
+An incomplete checkpoint must preserve the previous complete state until the
+next complete checkpoint arrives; capability revocation must still clear data.
+Install the complete matching addon, bridge, and companion before this test.
+
+For the 1.0.4 regression check, edit the same icon label and position repeatedly,
 move a rectangle, and then delete both. Verify that old labels, positions,
 and outlines disappear. A missed delta should also be repaired by the next
 complete reconciliation, normally within 30 seconds plus collection time.

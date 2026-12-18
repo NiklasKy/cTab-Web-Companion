@@ -36,15 +36,9 @@ export function applyEnvelope(current: LiveState | null, envelope: TacticalEnvel
       }
       const update = updates.get(entity.id);
       entities.push(update === undefined ? entity : {
-        id: entity.id,
-        label: entity.label,
-        kind: entity.kind,
+        ...entity,
         position: update.position,
-        direction: update.direction,
-        side: entity.side,
-        color: entity.color,
-        icon_path: entity.icon_path,
-        overlay_icon_path: entity.overlay_icon_path
+        direction: update.direction
       });
     }
     return {

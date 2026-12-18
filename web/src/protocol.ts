@@ -17,6 +17,8 @@ export interface TacticalEntity {
   id: string;
   label: string;
   kind: EntityKind;
+  /** Omitted by older exporters; only explicit AI contacts are filtered. */
+  is_ai?: boolean;
   position: Point2;
   direction: number;
   side: Side;
@@ -35,6 +37,8 @@ export interface TacticalMarker {
   alpha: number;
   marker_type: string;
   icon_path: string;
+  /** Configured CfgMarkers canvas size; older exporters use the vanilla default. */
+  icon_size?: number;
   overlay_icon_path: string;
   brush: string;
   size: Point2;
@@ -49,6 +53,7 @@ export interface SessionSnapshot {
   terrain: { world_name: string; display_name: string; world_size: number };
   entities: TacticalEntity[];
   markers: TacticalMarker[];
+  snapshot_counts?: { entities: number; markers: number };
 }
 
 export interface PositionUpdate { id: string; position: Point2; direction: number; }
@@ -142,9 +147,15 @@ function parseSnapshot(payload: Record<string, unknown>): SessionSnapshot | null
   const entities = payload.entities.map(parseEntity);
   const markers = payload.markers.map(parseMarker);
   const capabilities = parseCapabilities(payload.capabilities);
+  const counts = payload.snapshot_counts;
   if (entities.some((item) => item === null)
     || markers.some((item) => item === null)
-    || capabilities === null) {
+    || capabilities === null
+    || (counts !== undefined && (!isRecord(counts)
+      || !Number.isInteger(counts.entities) || typeof counts.entities !== "number"
+      || counts.entities < entities.length || counts.entities > 2_048
+      || !Number.isInteger(counts.markers) || typeof counts.markers !== "number"
+      || counts.markers < markers.length || counts.markers > 4_096))) {
     return null;
   }
   return {
@@ -157,7 +168,10 @@ function parseSnapshot(payload: Record<string, unknown>): SessionSnapshot | null
       world_size: payload.terrain.world_size
     },
     entities: deduplicateById(entities.filter((item): item is TacticalEntity => item !== null)),
-    markers: deduplicateById(markers.filter((item): item is TacticalMarker => item !== null))
+    markers: deduplicateById(markers.filter((item): item is TacticalMarker => item !== null)),
+    ...(counts === undefined ? {} : {
+      snapshot_counts: { entities: counts.entities as number, markers: counts.markers as number }
+    })
   };
 }
 
@@ -228,10 +242,12 @@ function parseEntity(value: unknown): TacticalEntity | null {
     || !isEntityKind(value.kind) || !isPoint(value.position)
     || !isFiniteNumber(value.direction) || !isSide(value.side)
     || !isRequiredText(value.color) || !isOptionalText(value.icon_path)
-    || !isOptionalText(value.overlay_icon_path)) {
+    || !isOptionalText(value.overlay_icon_path)
+    || (value.is_ai !== undefined && typeof value.is_ai !== "boolean")) {
     return null;
   }
   return { id: value.id, label: value.label, kind: value.kind, position: value.position,
+    is_ai: value.is_ai === true,
     direction: value.direction, side: value.side, color: value.color,
     icon_path: value.icon_path, overlay_icon_path: value.overlay_icon_path };
 }
@@ -250,6 +266,8 @@ function parseMarker(value: unknown): TacticalMarker | null {
     || !isRequiredText(value.color) || !isFiniteNumber(value.alpha)
     || value.alpha < 0 || value.alpha > 1 || !isOptionalText(value.marker_type)
     || !isOptionalText(value.icon_path) || !isOptionalText(value.overlay_icon_path)
+    || (value.icon_size !== undefined && (!isFiniteNumber(value.icon_size)
+      || value.icon_size <= 0 || value.icon_size > 1_024))
     || !isOptionalText(value.brush)
     || !isSize(value.size) || !Array.isArray(value.polyline)
     || value.polyline.length > 4_096 || value.polyline.some((point) => !isPoint(point))
@@ -261,6 +279,7 @@ function parseMarker(value: unknown): TacticalMarker | null {
     direction: value.direction, color: value.color, alpha: value.alpha,
     marker_type: value.marker_type, brush: value.brush, size: value.size,
     icon_path: value.icon_path, overlay_icon_path: value.overlay_icon_path,
+    icon_size: value.icon_size === undefined ? 32 : value.icon_size as number,
     polyline: value.polyline as Point2[], channel: value.channel
   };
 }

@@ -1,4 +1,6 @@
-use ctab_web_protocol::{EntityDelta, Envelope, MAX_FRAME_BYTES, MarkerDelta, TacticalMessage};
+use ctab_web_protocol::{
+    EntityDelta, Envelope, MAX_FRAME_BYTES, MarkerDelta, SnapshotCounts, TacticalMessage,
+};
 use std::collections::VecDeque;
 
 /// Reconciled snapshots can be larger than an individual bridge/browser frame.
@@ -53,6 +55,10 @@ impl Iterator for BrowserFrames {
 fn split_message(message: TacticalMessage) -> Option<(TacticalMessage, TacticalMessage)> {
     match message {
         TacticalMessage::SessionSnapshot(mut snapshot) if !snapshot.markers.is_empty() => {
+            snapshot.snapshot_counts.get_or_insert(SnapshotCounts {
+                entities: snapshot.entities.len(),
+                markers: snapshot.markers.len(),
+            });
             let updated = std::mem::take(&mut snapshot.markers);
             Some((
                 TacticalMessage::SessionSnapshot(snapshot),
@@ -63,6 +69,10 @@ fn split_message(message: TacticalMessage) -> Option<(TacticalMessage, TacticalM
             ))
         }
         TacticalMessage::SessionSnapshot(mut snapshot) if !snapshot.entities.is_empty() => {
+            snapshot.snapshot_counts.get_or_insert(SnapshotCounts {
+                entities: snapshot.entities.len(),
+                markers: snapshot.markers.len(),
+            });
             let updated = std::mem::take(&mut snapshot.entities);
             Some((
                 TacticalMessage::SessionSnapshot(snapshot),

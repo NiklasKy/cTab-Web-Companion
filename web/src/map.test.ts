@@ -120,6 +120,33 @@ afterEach(() => {
 });
 
 describe("tactical map startup", () => {
+  it("updates AI badges on control changes without duplicating the contact", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 404 })));
+    const element = document.createElement("div");
+    document.body.append(element);
+    const statuses: TerrainStatus[] = [];
+    const map = new TacticalMap(element, "a".repeat(64), (status) => statuses.push(status));
+    const aiGroup = {
+      ...snapshot.entities[0]!, id: "ctab-original-group:1:2", label: "Alpha 1-2",
+      kind: "bft_unit" as const, is_ai: true
+    };
+    const withAi = { ...snapshot, entities: [aiGroup] };
+    map.render(withAi);
+    await vi.waitFor(() => expect(statuses.at(-1)?.kind).toBe("fallback"));
+    const badge = element.querySelector(".ctab-bft-ai-badge");
+    expect(badge?.textContent).toBe("AI");
+    expect(badge?.closest(".ctab-bft-label")).toBeNull();
+    map.setBftNamesVisible(false);
+    expect(element.querySelector(".ctab-bft-ai-badge")).toBe(badge);
+
+    map.updateEntities({ ...snapshot, entities: [{ ...aiGroup, is_ai: false }] });
+    expect(element.querySelectorAll(".ctab-bft-marker")).toHaveLength(1);
+    expect(element.querySelector(".ctab-bft-ai-badge")).toBeNull();
+    map.updateEntities(withAi);
+    expect(element.querySelectorAll(".ctab-bft-marker")).toHaveLength(1);
+    expect(element.querySelectorAll(".ctab-bft-ai-badge")).toHaveLength(1);
+  });
+
   it("does not request terrain data without map capability", () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
@@ -406,6 +433,26 @@ describe("Arma marker icons", () => {
     channel: 0
   };
 
+  it("uses configured canvas sizes for Metis components without shrinking their transparent padding", () => {
+    const icon = createArmaMarkerIcon({
+      ...marker, marker_type: "mts_red_frameshape", icon_size: 256,
+      size: { x: 1.3, y: 1.3 }
+    }, "a".repeat(64));
+    expect(icon.options.iconSize).toEqual([333, 333]);
+    expect(icon.options.iconAnchor).toEqual([166.5, 166.5]);
+    const root = icon.options.html as HTMLElement;
+    expect(root.style.width).toBe("333px");
+    expect(createArmaMarkerIcon({ ...marker, icon_size: 256, size: { x: 0.2, y: 0.3 } }, "a".repeat(64)).options.iconSize)
+      .toEqual([51, 77]);
+  });
+
+  it("retains legacy icon dimensions, allows hidden symbols, and caps oversized rendering", () => {
+    expect(createArmaMarkerIcon(marker, "a".repeat(64)).options.iconSize).toEqual([32, 32]);
+    expect(createArmaMarkerIcon({ ...marker, size: { x: 0, y: 0 } }, "a".repeat(64)).options.iconSize).toEqual([0, 0]);
+    expect(createArmaMarkerIcon({ ...marker, icon_size: 1024, size: { x: 100000, y: 100000 } }, "a".repeat(64)).options.iconSize)
+      .toEqual([2048, 2048]);
+  });
+
   it("uses a token-scoped local icon URL and applies rotation and color", () => {
     const token = "a".repeat(64);
     const icon = createArmaMarkerIcon(marker, token);
@@ -525,6 +572,24 @@ describe("Arma marker icons", () => {
 
     expect(fallback?.classList.contains("arma-marker-fallback-crossed-swords")).toBe(true);
     expect(fallback?.textContent).toBe("⚔");
+  });
+
+  it("keeps updated Metis frames behind their mounted modifier layers", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 404 })));
+    const element = document.createElement("div");
+    document.body.append(element);
+    const statuses: TerrainStatus[] = [];
+    const map = new TacticalMap(element, "a".repeat(64), value => statuses.push(value));
+    const frame = { ...marker, id: "metis-frame", marker_type: "mts_red_frameshape", icon_size: 256, label: "" };
+    const modifier = { ...frame, id: "metis-modifier", marker_type: "mts_red_mod_infantry" };
+    map.render({ ...snapshot, markers: [frame, modifier] });
+    await vi.waitFor(() => expect(statuses.at(-1)?.kind).toBe("fallback"));
+    const originalModifier = element.querySelectorAll<HTMLElement>(".arma-marker-icon-host")[1]!;
+    map.updateMarkers({ ...snapshot, markers: [{ ...frame, color: "#ff8080" }, modifier] });
+    const frameElement = Array.from(element.querySelectorAll<HTMLElement>(".arma-marker-icon-host"))
+      .find(item => item !== originalModifier)!;
+    expect(originalModifier.isConnected).toBe(true);
+    expect(Number(frameElement.style.zIndex)).toBeLessThan(Number(originalModifier.style.zIndex));
   });
 
   it("keeps unchanged markers mounted across authoritative snapshots and removes stale markers", () => {

@@ -800,6 +800,59 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires CTAB_ARMA_ROOT and the installed Metis Workshop item 1508091616"]
+    fn converts_installed_metis_components_without_bundling_third_party_assets() {
+        let arma_root = std::env::var_os("CTAB_ARMA_ROOT")
+            .map(PathBuf::from)
+            .expect("CTAB_ARMA_ROOT is required");
+        let temporary = tempfile::tempdir().unwrap();
+        let mut service = MarkerIconService::new(Some(arma_root)).unwrap();
+        service.cache_root = temporary.path().join("cache");
+        let components = [
+            ("mts_red_frameshape", r"red\mts_markers_red_frameshape.paa"),
+            (
+                "mts_red_mod_infantry",
+                r"red\mod\mts_markers_red_mod_infantry.paa",
+            ),
+            ("mts_red_size_1", r"red\size\mts_markers_red_size_1.paa"),
+            (
+                "mts_alphanum_lb_0_G",
+                r"alphanum\lb\0\mts_markers_alphanum_lb_0_G.paa",
+            ),
+            (
+                "mts_alphanum_lb_1_M",
+                r"alphanum\lb\1\mts_markers_alphanum_lb_1_M.paa",
+            ),
+            (
+                "mts_special_textmarker",
+                r"mts_markers_special_textmarker.paa",
+            ),
+        ];
+        let output = std::env::var_os("CTAB_MARKER_PREVIEW_DIR").map(PathBuf::from);
+        if let Some(output) = &output {
+            std::fs::create_dir_all(output).unwrap();
+        }
+        for (marker_type, relative) in components {
+            let virtual_path = format!(r"\z\mts\addons\markers\data\{relative}");
+            let descriptor = serde_json::to_string(&[
+                MOD_ICON_DESCRIPTOR,
+                "@Metis Marker",
+                "1508091616",
+                "",
+                &virtual_path,
+            ])
+            .unwrap();
+            let png = service
+                .icon_blocking(marker_type, &descriptor)
+                .expect("decode installed Metis component");
+            assert!(valid_cached_png(&png));
+            if let Some(output) = &output {
+                std::fs::write(output.join(format!("{marker_type}.png")), png).unwrap();
+            }
+        }
+    }
+
+    #[test]
     #[ignore = "requires CTAB_ARMA_ROOT to point to a local Arma 3 installation"]
     fn converts_a_local_base_game_marker_without_staging_game_content() {
         let arma_root = std::env::var_os("CTAB_ARMA_ROOT")

@@ -8,9 +8,9 @@ class CfgPatches
         requiredAddons[] = {};
         units[] = {};
         weapons[] = {};
-        version = "1.0.3";
-        versionStr = "1.0.3";
-        versionAr[] = { 1, 0, 3 };
+        version = "1.0.5";
+        versionStr = "1.0.5";
+        versionAr[] = { 1, 0, 5 };
     };
 };
 

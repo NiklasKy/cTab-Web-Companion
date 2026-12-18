@@ -22,6 +22,28 @@ const snapshot: SnapshotEnvelope = {
 };
 
 describe("live state", () => {
+  it("retains AI classification during movement and applies player takeovers to the same contact", () => {
+    const aiGroup = {
+      ...snapshot.payload.entities[0]!,
+      id: "ctab-original-group:1:2", label: "Alpha 1-2", kind: "bft_unit" as const, is_ai: true
+    };
+    let state = applyEnvelope(null, {
+      ...snapshot, payload: { ...snapshot.payload, entities: [aiGroup] }
+    });
+    state = applyEnvelope(state, {
+      protocol_version: 1, session_id: "session-a", sequence: 2, type: "position_delta",
+      payload: { updated: [{ id: aiGroup.id, position: { x: 500, y: 600 }, direction: 90 }], removed: [] }
+    });
+    expect(state?.snapshot.entities[0]?.is_ai).toBe(true);
+    expect(state?.snapshot.entities[0]?.position).toEqual({ x: 500, y: 600 });
+    state = applyEnvelope(state, {
+      protocol_version: 1, session_id: "session-a", sequence: 3, type: "entity_delta",
+      payload: { updated: [{ ...aiGroup, is_ai: false }], removed: [] }
+    });
+    expect(state?.snapshot.entities).toHaveLength(1);
+    expect(state?.snapshot.entities[0]?.is_ai).toBe(false);
+  });
+
   it("applies ordered position and marker deltas", () => {
     let state = applyEnvelope(null, snapshot);
     state = applyEnvelope(state, {

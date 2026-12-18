@@ -37,6 +37,7 @@ private _result = call {
         private _visualSignature = toJSON [
             _x getOrDefault ["label", ""],
             _x getOrDefault ["kind", ""],
+            _x getOrDefault ["is_ai", false],
             _x getOrDefault ["side", ""],
             _x getOrDefault ["color", ""],
             _x getOrDefault ["icon_path", ""],
@@ -62,6 +63,7 @@ private _result = call {
             _x getOrDefault ["color", ""],
             _x getOrDefault ["alpha", 1],
             _x getOrDefault ["marker_type", ""],
+            _x getOrDefault ["icon_size", 32],
             _x getOrDefault ["icon_path", ""],
             _x getOrDefault ["overlay_icon_path", ""],
             _x getOrDefault ["brush", ""],
@@ -88,7 +90,11 @@ private _result = call {
                 ["capabilities", _capabilities],
                 ["terrain", _snapshot getOrDefault ["terrain", createHashMap]],
                 ["entities", _entities],
-                ["markers", []]
+                ["markers", []],
+                ["snapshot_counts", createHashMapFromArray [
+                    ["entities", count _entities],
+                    ["markers", count _markers]
+                ]]
             ];
             private _baseSerialized = toJSON _baseSnapshot;
             private _deferredEntities = [];

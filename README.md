@@ -4,7 +4,7 @@ cTab Web Companion is a read-only Arma 3 client mod that mirrors cTab and regula
 
 ## Status
 
-Version 1.0.3 supports original cTab 2.2.2.1, cTab Devastator Edition 2.3.0.0, and the cTab provider integrated into the 60th Solar Detachment AuxMod through one shared read-only adapter contract. It includes lifecycle heartbeats, automatic companion shutdown and bounded restart, safe cache limits, and non-tactical diagnostics alongside the live map and adapter implementation.
+Version 1.0.5 supports original cTab 2.2.2.1, cTab Devastator Edition 2.3.0.0, and the cTab provider integrated into the 60th Solar Detachment AuxMod through one shared read-only adapter contract. It includes lifecycle heartbeats, automatic companion shutdown and bounded restart, safe cache limits, and non-tactical diagnostics alongside the live map and adapter implementation.
 
 The first edition targets:
 
@@ -28,7 +28,7 @@ Author: `[GRP9] NiklasKy`
 5. The browser opens when the player enters a mission.
 6. Terrain tiles are downloaded from PlanOps Atlas on demand and cached for later use. Topographic layers are preferred; satellite-only terrains such as Vidda use their satellite layer. Terrains not available there remain usable with the coordinate-grid fallback.
 
-Use **OPEN cWEB** in the mission pause menu to reopen a closed browser tab.
+Use **OPEN cWEB** at the top right of the mission pause menu to reopen a closed browser tab.
 Player-follow mode stays active when zooming with the mouse wheel; dragging
 the map or moving it with the arrow keys releases player following.
 
@@ -73,8 +73,8 @@ Build the complete unsigned local test mod with:
 
 The command runs the project validation suite, then creates:
 
-- `build\@cTab Web Companion Test v39` for the Arma Launcher **Local mod** action
-- `build\cTab-Web-Companion-Test-v39.zip` as a portable copy of the same folder
+- `build\@cTab Web Companion Test v45` for the Arma Launcher **Local mod** action
+- `build\cTab-Web-Companion-Test-v45.zip` as a portable copy of the same folder
 
 The generated `README_TESTING.md` contains the editor, browser, RPT, and shutdown checklist. BattlEye must remain disabled for this unsigned development smoke test.
 
@@ -98,7 +98,7 @@ standard Program Files library, pass their directory explicitly:
 .\tools\Build-PublicMod.ps1 -SigningToolsDirectory "X:\SteamLibrary\steamapps\common\Arma 3 Tools\DSSignFile"
 ```
 
-The generated Publisher folder is `build\public\1.0.3\@cTab Web Companion`.
+The generated Publisher folder is `build\public\1.0.5\@cTab Web Companion`.
 PBO signature verification and BattlEye approval of the native binaries remain
 separate release checks.
 

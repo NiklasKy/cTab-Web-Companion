@@ -1,6 +1,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 mod cache;
+mod checkpoint;
 mod marker_icons;
 mod stream;
 mod terrain;
@@ -666,6 +667,7 @@ async fn pipe_server_loop(
     browser_opener: impl Fn(&str) -> std::io::Result<()> + Send + Sync,
 ) -> Result<(), CompanionError> {
     let mut first_instance = true;
+    let mut checkpoints = checkpoint::CheckpointAssembler::default();
     loop {
         let mut options = ServerOptions::new();
         options.first_pipe_instance(first_instance);
@@ -705,6 +707,9 @@ async fn pipe_server_loop(
                         continue;
                     }
                     canonicalize_envelope(&mut envelope);
+                    let Some(envelope) = checkpoints.push(envelope) else {
+                        continue;
+                    };
 
                     if accept_envelope(&state, &envelope).await {
                         if matches!(&envelope.message, TacticalMessage::Heartbeat(_))
@@ -1482,6 +1487,126 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn partial_checkpoints_never_replace_the_inventory_served_to_a_refreshing_browser() {
+        async fn send(options: &CompanionOptions, envelope: Envelope) {
+            let options = options.clone();
+            tokio::task::spawn_blocking(move || {
+                send_frame_to_pipe(
+                    &options.pipe_name,
+                    &options.pipe_token,
+                    envelope,
+                    Duration::from_secs(3),
+                )
+                .unwrap();
+            })
+            .await
+            .unwrap();
+        }
+        async fn connect(
+            runtime: &RunningCompanion,
+        ) -> tokio_tungstenite::WebSocketStream<
+            tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+        > {
+            let mut request = format!("ws://{}/ws", runtime.address)
+                .into_client_request()
+                .unwrap();
+            request.headers_mut().insert(
+                ORIGIN,
+                HeaderValue::from_str(&format!("http://{}", runtime.address)).unwrap(),
+            );
+            let (mut socket, _) = connect_async(request).await.unwrap();
+            socket
+                .send(ClientMessage::Text(
+                    serde_json::json!({"type":"authenticate", "token":runtime.browser_token})
+                        .to_string()
+                        .into(),
+                ))
+                .await
+                .unwrap();
+            socket
+        }
+        async fn next(
+            socket: &mut tokio_tungstenite::WebSocketStream<
+                tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+            >,
+        ) -> Envelope {
+            let message = tokio::time::timeout(Duration::from_secs(3), socket.next())
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            let ClientMessage::Text(text) = message else {
+                panic!("expected tactical frame")
+            };
+            serde_json::from_str(&text).unwrap()
+        }
+        let options = test_options("atomic-checkpoint");
+        let runtime = start(options.clone()).await.unwrap();
+        let initial = synthetic_snapshot();
+        send(&options, initial.clone()).await;
+        let mut socket = connect(&runtime).await;
+        let first = next(&mut socket).await;
+        assert!(matches!(first.message, TacticalMessage::SessionSnapshot(_)));
+
+        let mut base = initial.clone();
+        base.sequence = 2;
+        let TacticalMessage::SessionSnapshot(snapshot) = &mut base.message else {
+            unreachable!()
+        };
+        let mut updated = snapshot.markers[0].clone();
+        updated.id = "replacement".into();
+        snapshot.markers.clear();
+        snapshot.snapshot_counts = Some(ctab_web_protocol::SnapshotCounts {
+            entities: snapshot.entities.len(),
+            markers: 2,
+        });
+        send(&options, base).await;
+        let mut chunk = initial.clone();
+        chunk.sequence = 3;
+        chunk.message = TacticalMessage::MarkerDelta(MarkerDelta {
+            updated: vec![updated.clone()],
+            removed: Vec::new(),
+        });
+        send(&options, chunk.clone()).await;
+        let mut heartbeat = initial.clone();
+        heartbeat.sequence = 4;
+        heartbeat.message = TacticalMessage::Heartbeat(Heartbeat { uptime_ms: 42.0 });
+        send(&options, heartbeat).await;
+        // The next observable update must be the heartbeat, never the empty base.
+        assert!(matches!(
+            next(&mut socket).await.message,
+            TacticalMessage::Heartbeat(_)
+        ));
+        let mut refreshed = connect(&runtime).await;
+        let TacticalMessage::SessionSnapshot(snapshot) = next(&mut refreshed).await.message else {
+            unreachable!()
+        };
+        assert_eq!(snapshot.markers.len(), 1);
+        assert_eq!(snapshot.markers[0].id, "marker-objective");
+        assert!(snapshot.snapshot_counts.is_none());
+
+        updated.id = "replacement-2".into();
+        chunk.sequence = 5;
+        chunk.message = TacticalMessage::MarkerDelta(MarkerDelta {
+            updated: vec![updated],
+            removed: Vec::new(),
+        });
+        send(&options, chunk).await;
+        let TacticalMessage::SessionSnapshot(snapshot) = next(&mut socket).await.message else {
+            unreachable!()
+        };
+        assert_eq!(snapshot.markers.len(), 2);
+        assert!(
+            snapshot
+                .markers
+                .iter()
+                .all(|marker| marker.id.starts_with("replacement"))
+        );
+        assert!(snapshot.snapshot_counts.is_none());
+        runtime.stop();
+    }
+
+    #[tokio::test]
     async fn snapshot_and_deltas_are_reconciled_for_refresh() {
         let options = test_options("vertical");
         let pipe_name = options.pipe_name.clone();
@@ -1499,6 +1624,7 @@ mod tests {
         let mut added_entity = snapshot_payload.entities[1].clone();
         added_entity.id = "ctab-og-unit:1:2".to_owned();
         added_entity.label = "Rifleman".to_owned();
+        added_entity.is_ai = true;
         entity_delta.message = TacticalMessage::EntityDelta(EntityDelta {
             updated: vec![added_entity],
             removed: vec!["bft-alpha-1".to_owned()],
@@ -1585,6 +1711,7 @@ mod tests {
             assert_eq!(snapshot.entities[0].position, Point2 { x: 900.0, y: 800.0 });
             assert_eq!(snapshot.entities[1].id, "ctab-og-unit:1:2");
             assert_eq!(snapshot.entities[1].position, Point2 { x: 700.0, y: 600.0 });
+            assert!(snapshot.entities[1].is_ai);
             assert!(snapshot.markers.is_empty());
         }
         let status_text = reqwest::get(format!("http://{address}/status/{browser_token}"))

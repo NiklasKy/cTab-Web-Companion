@@ -34,6 +34,12 @@ private _ctabPlayer = if (!isNil "cTab_player" && { !isNull cTab_player }) then 
 private _playerGroup = group _ctabPlayer;
 private _playerVehicle = vehicle _ctabPlayer;
 private _liveGroups = allGroups;
+/* isPlayer also includes connected headless clients; they are not human crew.
+ * https://community.bistudio.com/wiki/Arma_3:_Headless_Client
+ */
+private _isHumanPlayer = {
+    isPlayer _this && { !(_this isKindOf "HeadlessClient_F") }
+};
 
 {
     if (count _entities >= 2047) exitWith {};
@@ -50,10 +56,23 @@ private _liveGroups = allGroups;
             if (_label isEqualTo "") then { _label = "Vehicle"; };
             private _position = getPosWorld _object;
             private _objectSide = side _object;
+            private _hasHumanCrew = (crew _object) findIf { _x call _isHumanPlayer } >= 0;
+            /* UAVControl can report both pilot and gunner. A connected terminal
+             * with an empty role is not active control (Arma 2.18-compatible).
+             * https://community.bistudio.com/wiki/UAVControl
+             */
+            private _uavControl = UAVControl _object;
+            for "_index" from 0 to ((count _uavControl) - 2) step 2 do {
+                if (
+                    (_uavControl select _index) call _isHumanPlayer
+                    && { (_uavControl select (_index + 1)) in ["DRIVER", "GUNNER"] }
+                ) then { _hasHumanCrew = true; };
+            };
             _entities pushBack createHashMapFromArray [
                 ["id", [_object, _idNamespace + "-vehicle"] call CTabWeb_fnc_entityId],
                 ["label", _label select [0, 512]],
                 ["kind", "bft_vehicle"],
+                ["is_ai", !_hasHumanCrew],
                 ["position", createHashMapFromArray [["x", _position select 0], ["y", _position select 1]]],
                 ["direction", 0],
                 ["side", [_objectSide] call _sideName],
@@ -111,6 +130,7 @@ private _liveGroups = allGroups;
                     ["id", format ["%1-group:%2", _idNamespace, _groupNetworkId]],
                     ["label", _label select [0, 512]],
                     ["kind", "bft_unit"],
+                    ["is_ai", (units _liveGroup) findIf { _x call _isHumanPlayer } < 0],
                     ["position", createHashMapFromArray [["x", _position select 0], ["y", _position select 1]]],
                     ["direction", 0],
                     ["side", [_objectSide] call _sideName],
@@ -154,6 +174,7 @@ private _liveGroups = allGroups;
                     ["id", [_unit, _idNamespace + "-unit"] call CTabWeb_fnc_entityId],
                     ["label", _label select [0, 512]],
                     ["kind", "bft_unit"],
+                    ["is_ai", !(_unit call _isHumanPlayer)],
                     ["position", createHashMapFromArray [["x", _position select 0], ["y", _position select 1]]],
                     ["direction", getDirVisual _unitVehicle],
                     ["side", [_objectSide] call _sideName],

@@ -4,6 +4,7 @@ import { appendText, replaceText } from "./dom";
 import { connectTacticalStream } from "./connection";
 import { applyEnvelope, type LiveState } from "./live-state";
 import { sortTacticalEntitiesByLabel } from "./panel";
+import { createScrollableToolbar } from "./toolbar";
 import {
   createCtabEntityIcon,
   entityDisplayCategory,
@@ -66,7 +67,7 @@ const connection = document.createElement("div");
 connection.className = "connection-summary";
 appendText(connection, "span", "LOCAL LINK", "section-label");
 const status = appendText(connection, "strong", "Connecting", "status status-waiting");
-header.append(brand, headerActions, connection);
+header.append(brand, createScrollableToolbar(headerActions), connection);
 
 const body = document.createElement("div");
 body.className = "workspace";
@@ -84,8 +85,8 @@ const unitSection = document.createElement("section");
 unitSection.className = "unit-section";
 const unitSectionHeader = document.createElement("div");
 unitSectionHeader.className = "panel-section-header";
-appendText(unitSectionHeader, "span", "FRIENDLY UNITS", "section-label");
-const unitCount = appendText(unitSectionHeader, "strong", "0 / 0", "unit-count");
+appendText(unitSectionHeader, "span", "PLAYER UNITS", "section-label");
+const unitCount = appendText(unitSectionHeader, "strong", "0", "unit-count");
 const feed = document.createElement("div");
 feed.className = "unit-list";
 appendText(feed, "span", "A protected local session will appear here.", "empty-state");
@@ -206,10 +207,11 @@ function renderSnapshot(snapshot: SessionSnapshot): void {
 
 function renderPanel(snapshot: SessionSnapshot): void {
   replaceText(missionName, snapshot.mission_name);
+  missionName.title = snapshot.mission_name;
   replaceText(terrainName, `${snapshot.terrain.display_name} · ${Math.round(snapshot.terrain.world_size / 1_000)} km`);
   const friendlyEntities = sortTacticalEntitiesByLabel(snapshot.entities.filter(isPanelEntity));
-  replaceText(unitCount, `${friendlyEntities.length} / ${friendlyEntities.length}`);
-  replaceText(unitLayerCount, String(friendlyEntities.length));
+  replaceText(unitCount, String(friendlyEntities.length));
+  replaceText(unitLayerCount, String(snapshot.entities.filter((entity) => entityDisplayCategory(entity) !== "member").length));
   replaceText(markerLayerCount, String(snapshot.markers.length));
   feed.replaceChildren();
   for (const entity of friendlyEntities.slice(0, 200)) {
@@ -237,14 +239,14 @@ function renderPanel(snapshot: SessionSnapshot): void {
     appendText(feed, "span", "Additional friendly units remain visible on the map.", "empty-state");
   } else if (friendlyEntities.length === 0) {
     const message = snapshot.capabilities.bft
-      ? "No friendly BFT groups are currently available."
+      ? "No player groups or vehicles are currently available."
       : "Equip a supported cTab device to display friendly units.";
     appendText(feed, "span", message, "empty-state");
   }
 }
 
 function isPanelEntity(entity: SessionSnapshot["entities"][number]): boolean {
-  return entityDisplayCategory(entity) !== "member";
+  return entity.is_ai !== true && entityDisplayCategory(entity) !== "member";
 }
 
 function renderTerrainStatus(terrainStatus: TerrainStatus): void {

@@ -22,6 +22,11 @@ isNil {
 if (_fields isEqualTo []) exitWith { nil };
 _fields params ["_shape", "_position", "_size", "_markerType", "_markerColor", "_text", "_direction", "_alpha", "_brush", "_channel", "_rawPolyline"];
 private _markerConfig = configFile >> "CfgMarkers" >> _markerType;
+/* Metis components use a larger transparent canvas than vanilla icons.
+ * Preserve the configured canvas size so components align at their native scale.
+ */
+private _iconSize = getNumber (_markerConfig >> "size");
+if (_iconSize <= 0 || { _iconSize > 1024 }) then { _iconSize = 32; };
 private _iconPath = if (_markerType isEqualTo "") then { "" } else {
     getText (_markerConfig >> "icon")
 };
@@ -78,6 +83,7 @@ createHashMapFromArray [
     ["alpha", _alpha],
     ["marker_type", _markerType select [0, 512]],
     ["icon_path", _iconPath select [0, 512]],
+    ["icon_size", _iconSize],
     ["overlay_icon_path", ""],
     ["brush", _brush select [0, 512]],
     ["size", createHashMapFromArray [["x", _size select 0], ["y", _size select 1]]],

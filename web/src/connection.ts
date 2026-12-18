@@ -1,4 +1,5 @@
 import { parseTacticalEnvelope, PROTOCOL_VERSION, type TacticalEnvelope } from "./protocol";
+import { CheckpointAssembler } from "./checkpoint";
 
 interface StreamHandlers {
   onEnvelope: (envelope: TacticalEnvelope, firstSnapshot: boolean) => void;
@@ -43,6 +44,7 @@ export function connectTacticalStream(token: string, handlers: StreamHandlers): 
     }
     active = socket;
     let awaitingSnapshot = true;
+    const checkpoints = new CheckpointAssembler();
     const disconnect = (reconnect: boolean, message = "Disconnected"): void => {
       if (active !== socket) return;
       active = null;
@@ -74,8 +76,11 @@ export function connectTacticalStream(token: string, handlers: StreamHandlers): 
         if (!awaitingSnapshot) armTimeout(IDLE_TIMEOUT_MS);
         return;
       }
-      const envelope = parseTacticalEnvelope(value);
-      if (envelope === null) { disconnect(false, "Rejected invalid data"); return; }
+      const parsed = parseTacticalEnvelope(value);
+      if (parsed === null) { disconnect(false, "Rejected invalid data"); return; }
+      armTimeout(IDLE_TIMEOUT_MS);
+      const envelope = checkpoints.push(parsed);
+      if (envelope === null) return;
       if (awaitingSnapshot && envelope.type !== "session_snapshot") return;
       const firstSnapshot = awaitingSnapshot;
       awaitingSnapshot = false;

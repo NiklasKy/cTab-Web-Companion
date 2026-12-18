@@ -2,6 +2,41 @@
 
 All notable changes to cTab Web Companion are documented in this file.
 
+## 1.0.5 - 2026-11-29
+
+- Keep all top map controls reachable in narrow windows using visible scroll
+  arrows, ordinary mouse-wheel scrolling, touch gestures, and keyboard navigation.
+- Retain Center player and Fit terrain at every window width and hide the scroll
+  arrows automatically when the complete toolbar fits.
+- Respect the configured CfgMarkers canvas size when rendering map icons,
+  keeping Metis frame, modifier, echelon, and text components at their native scale.
+- Preserve custom icon sizes in full snapshots and marker updates with bounded
+  protocol validation and a compatible default for older exporters.
+- Keep Metis frames behind their modifier and character layers when a frame
+  changes independently, and position labels outside the configured icon canvas.
+
+## 1.0.4 - 2026-11-23
+
+- Assemble large authoritative checkpoints completely before replacing the
+  published inventory. Keep existing map symbols mounted during the periodic
+  30-second reconciliation and retain the last complete state on missing chunks.
+- Include bounded inventory counts in split Arma exports and browser frames;
+  keep movement, heartbeats, and browser refreshes available during assembly.
+- List only player-containing BFT groups and vehicles in the left panel while
+  retaining AI contacts on the map with an always-visible AI badge.
+- Export AI classification for supported cTab providers, including mixed groups,
+  human vehicle occupants, active UAV operators, and headless-client exclusion.
+  Refresh classification when control changes and preserve it during movement.
+- Move OPEN cWEB to a standalone button at the top right of the pause menu.
+  Stop moving the menu header and Continue button or intercepting Configure,
+  preventing conflicts with Game settings and additional mod menu entries.
+- Keep long mission titles within the unit panel and wrap them across up to
+  three lines, with the complete name available on hover.
+- Prevent mission titles from widening the system cards and clipping the
+  diagnostics and collapse buttons.
+- Update Vite, Vitest, and source-map-js to patched versions so the frontend
+  dependency audit passes during packaging.
+
 ## 1.0.3 - 2026-09-30
 
 - Add read-only adapter support for the cTab provider integrated into the
