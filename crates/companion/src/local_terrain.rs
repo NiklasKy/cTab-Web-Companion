@@ -510,6 +510,49 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires installed CUP Terrains Core and CWA"]
+    fn renders_cwa_worlds_from_the_wrp_owner() {
+        let files =
+            MarkerIconService::new(Some(std::env::var_os("CTAB_ARMA_ROOT").unwrap().into()))
+                .unwrap();
+        for (world, filename) in [
+            ("abel", "abel"),
+            ("cain", "cain"),
+            ("eden", "eden"),
+            ("intro", "desert_island"),
+            ("noe", "noe"),
+        ] {
+            let wrp = format!(r"CUP\Terrains\cup_terrains_maps_{world}\{filename}.wrp");
+            let mut info = TerrainInfo {
+                world_name: world.into(),
+                display_name: world.into(),
+                world_size: 12800.0,
+                local_source: Some(LocalSource {
+                    wrp,
+                    mod_directory: "@CUP Terrains - CWA".into(),
+                    workshop_id: "853743366".into(),
+                }),
+                grid: None,
+            };
+            let map = Satellite::load(&files, &info).unwrap_or_else(|| panic!("missing {world}"));
+            for (z, x, y) in [(0, 0, 0), (6, 39, 13)] {
+                let tile = map
+                    .tile(z, x, y)
+                    .unwrap_or_else(|| panic!("missing {world} {z}/{x}/{y}"));
+                assert_eq!(image::load_from_memory(&tile).unwrap().width(), TILE);
+            }
+            if world == "abel" {
+                // In the reported session CfgWorlds came from Core. Its archive
+                // cannot supply these pixels. Never accept unrelated mod folders.
+                let source = info.local_source.as_mut().unwrap();
+                source.mod_directory = "@CUP Terrains - Core".into();
+                source.workshop_id = "583496184".into();
+                assert!(Satellite::load(&files, &info).is_none());
+            }
+        }
+    }
+
+    #[test]
     #[ignore = "requires installed Arma, 3AS terrains, Legion terrains, CUP and G.O.S workshop maps"]
     fn renders_installed_worlds() {
         let files =

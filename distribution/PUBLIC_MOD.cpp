@@ -1,7 +1,7 @@
 name = "cTab Web Companion";
 tooltip = "cWEB - a read-only browser companion for cTab";
 tooltipOwned = "cWEB - a read-only browser companion for cTab";
-overview = "Mirrors locally visible cTab and Arma map data to a protected browser display on the same PC.";
+overview = "View your cTab and Arma map in a browser on the game PC or on paired devices on your private network.";
 author = "[GRP9] NiklasKy";
 picture = "mod.paa";
 logo = "mod.paa";

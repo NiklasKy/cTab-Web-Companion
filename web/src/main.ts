@@ -1,6 +1,8 @@
 import "leaflet/dist/leaflet.css";
 import "./style.css";
 import { appendText, replaceText } from "./dom";
+import { addSharingControl } from "./sharing";
+import { openViewer } from "./viewer";
 import { connectTacticalStream } from "./connection";
 import { applyEnvelope, type LiveState } from "./live-state";
 import { sortTacticalEntitiesByLabel } from "./panel";
@@ -17,6 +19,7 @@ import {
 } from "./map";
 import type { CtabEdition, SessionSnapshot, TacticalEnvelope } from "./protocol";
 
+const remote = window.location.protocol === "https:";
 const SESSION_TOKEN_KEY = "ctab-web-session-token";
 
 const app = requireElement("app");
@@ -33,7 +36,7 @@ brandMark.src = "/grp9-logo.png";
 brandMark.alt = "Gruppe 9 logo";
 const brandCopy = document.createElement("div");
 appendText(brandCopy, "strong", "cTab Web Companion");
-appendText(brandCopy, "span", "Local tactical display", "eyebrow");
+appendText(brandCopy, "span", remote ? "Remote tactical display" : "Local tactical display", "eyebrow");
 brand.append(brandMark, brandCopy);
 
 const headerActions = document.createElement("div");
@@ -162,21 +165,28 @@ body.append(panel, mapStage);
 shell.append(header, body);
 app.append(shell);
 
-const token = readSessionToken();
+const token = remote ? "viewer" : readSessionToken();
 let tacticalMap: TacticalMap | null = null;
 let liveState: LiveState | null = null;
 if (token === null) {
   setStatus("Missing session token", "error");
+} else if (remote) {
+  openViewer(shell, status => startMap(token, status));
 } else {
+  addSharingControl(header, token);
+  startMap(token, setStatus);
+}
+
+function startMap(session: string, onStatus: typeof setStatus): () => void {
   tacticalMap = new TacticalMap(
     mapElement,
-    token,
+    session,
     renderTerrainStatus,
     (following) => followPlayerButton.setAttribute("aria-pressed", String(following)),
     renderSelection
   );
-  connectTacticalStream(token, {
-    onStatus: setStatus,
+  return connectTacticalStream(session, {
+    onStatus,
     onEnvelope: (envelope, firstSnapshot) => {
       const previous = firstSnapshot ? null : liveState;
       liveState = applyEnvelope(previous, envelope);

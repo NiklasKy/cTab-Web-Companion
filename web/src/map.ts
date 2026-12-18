@@ -774,7 +774,7 @@ function ctabEntityIconUrl(
   slot: "primary" | "overlay",
   iconPath: string
 ): string | null {
-  if (!/^[a-f0-9]{64}$/i.test(sessionToken)
+  if (!/^(?:viewer|[a-f0-9]{64})$/i.test(sessionToken)
     || entityId.length === 0 || entityId.length > 512
     || iconPath.length === 0 || iconPath.length > 512) {
     return null;
@@ -912,7 +912,7 @@ function markerIconUrl(
   overlay = false
 ): string | null {
   const iconPath = overlay ? marker.overlay_icon_path : marker.icon_path;
-  if (!/^[a-f0-9]{64}$/i.test(sessionToken)
+  if (!/^(?:viewer|[a-f0-9]{64})$/i.test(sessionToken)
     || !/^[A-Za-z0-9_]{1,128}$/.test(marker.marker_type)
     || !isSupportedMarkerIconPath(iconPath)) {
     return null;

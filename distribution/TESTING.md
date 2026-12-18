@@ -1,4 +1,4 @@
-# cTab Web Companion Local Test v47
+# cTab Web Companion Local Test v52
 
 This is an unsigned local development build. It is not a Workshop release and has not been approved by BattlEye.
 
@@ -6,7 +6,7 @@ This is an unsigned local development build. It is not a Workshop release and ha
 
 1. Close Arma 3 and any previous `ctab-web-companion.exe` process.
 2. Keep BattlEye disabled for this local editor smoke test.
-3. In the Arma 3 Launcher, add the complete `@cTab Web Companion Test v47` folder as a local mod. Disable the Workshop copy and older cWEB test builds for this run.
+3. In the Arma 3 Launcher, add the complete `@cTab Web Companion Test v52` folder as a local mod. Disable the Workshop copy and older cWEB test builds for this run.
 4. Confirm the Arma 3 Launcher displays the 512-pixel cWEB logo without a missing-picture warning.
 5. Enable original `cTab` 2.2.2.1, cTab Devastator Edition 2.3.0.0, or the 60th Solar Detachment AuxMod together with this test mod, then start the 64-bit Arma 3 client. Load only one cTab provider at a time.
 
@@ -35,10 +35,33 @@ This is an unsigned local development build. It is not a Workshop release and ha
 21. Confirm BFT symbols use bright blue while their names remain readable in compact dark labels over both bright and dark terrain. Disabling **BFT names** must keep the symbols visible.
 22. Confirm **Muted map** starts enabled. On a near-white terrain confirm the switch darkens and desaturates only the terrain tiles without muting the grid, unit symbols, marker symbols, or labels.
 23. Place a marker just west of the player. Its label must move clear of the player. Overlap a vehicle with a group, click the count and cycle both records with **Next**. Clear with Escape or a blank map click. Check that a player member takes precedence over an AI group, and verify that an AI-only contact stays identifiable when its name is hidden.
-24. Confirm normal map-marker labels have a visible gap from their symbols.
+24. In **Adaptive**, place an isolated Arma dot named **Enemy**. Zoom between the 200 m, 100 m and 50 m scales. The name should remain visible with a gap from the dot. Move it near another symbol and check that the label moves or hides to avoid overlap.
 25. Confirm the system panel shows the map source, detected cTab edition, terrain and **Collapse panel**. Check that the cache, update age and diagnostics action are absent.
 26. End the mission. The browser may remain open, but its localhost server must stop accepting connections after the 15-second heartbeat grace period.
 27. Start another mission without restarting Arma. The bridge must restart the companion and open the new protected localhost session automatically.
+
+## Local terrain regression
+
+1. Load CUP Terrains Core and CUP Terrains CWA. Open an Abel mission with a map item and no available Atlas layer.
+2. Check the RPT for `Terrain source (world=abel, method=archive, workshop=853743366)`. The configuration may belong to Core, but the world file belongs to CWA.
+3. Check **Unit panel** for **local satellite**. Verify that **Fit terrain** covers the island. At a 100 m grid scale, the point 7800 m east and 10200 m north should align with grid 078 026 on Abel.
+4. Remove map access and confirm the local imagery disappears. Restore access and confirm the same terrain returns.
+
+## Optional LAN testing
+
+1. Start a mission with map access and open **Network sharing** using the top-right network icon on the PC. Confirm **LAN access** is off. Choose an active IPv4 adapter on a trusted Windows **Private** network. A public adapter must be unavailable.
+2. Enable **LAN access**. The PC listens on the selected address on TCP 8765. If required, restrict the firewall exception to this companion executable, the private profile and the local subnet. Keep port forwarding off.
+3. On a browser in the same subnet, scan the QR code or open the address and enter the 12-character code. The certificate is self-signed. Compare its SHA-256 fingerprint with **Verify the self-signed certificate** on the PC before trusting it. Use **Save public certificate** for manual verification if supported. Each activation creates a new certificate. Stop if your browser cannot verify it.
+4. Leave the code unused for over two minutes and reopen the dialog. The same code should still work. Pair once and verify both the code and QR link change automatically. The previous credentials must fail. **Generate new code** replaces both without affecting paired devices. After eight failed attempts, use this button to resume pairing. At eight connected sessions, disconnect one device to show the next code. Keep links, codes and tactical screenshots private.
+5. Verify the same player, contacts, markers, heading, grid and terrain on both screens. Try an Atlas terrain and a local satellite fallback. Change **Follow player**, zoom, tracking mode and **Muted map** on the tablet. The PC view must remain independent. Only the PC has a network button.
+6. Reload a paired tab. Check that **Disconnect** removes its access while a second paired browser keeps working. Test **Disconnect all**, then turn off **LAN access** and verify the HTTPS address stops responding. The local browser must stay connected.
+7. Re-enable sharing and test mission end, mission change and equipment loss. Existing viewers must lose access. The next mission starts with sharing off. Closing the PC browser alone leaves the listener active until sharing ends. Use **OPEN cWEB** to return to the controls.
+
+## cTab BFT vehicle icons
+
+1. Track a wheeled mechanized infantry vehicle with the cTab icon `\cTab\img\b_mech_inf_wheeled.paa` and an infantry group with an Arma icon.
+2. Compare both contacts in cTab and the browser. The vehicle should show its wheeled symbol with the **AI** badge below it for an AI crew. The infantry group should retain its own symbol and group overlay.
+3. Refresh the browser, toggle **Units** and check the same contacts on a paired device if available.
 
 ## AI Contacts
 
@@ -71,10 +94,14 @@ This is an unsigned local development build. It is not a Workshop release and ha
    textures must remain readable and aligned on the same center. Metis uses
    256-unit icon canvases with transparent padding; these must not be reduced
    to the vanilla 32-unit canvas.
-3. Change the scale, identity/color, modifiers, alpha, and position. Confirm
+3. Set the unique designation to **SIX**, higher formation to **COOL** and
+   additional information to **6est**. At multiple scales, verify the label
+   clears both rows of letters and any date group. Remove **COOL** and check
+   that the free space becomes available to the label again.
+4. Change the scale, identity/color, modifiers, alpha, and position. Confirm
    all components update together without leaving older symbols or labels.
    Delete the composite marker and refresh the browser; no components remain.
-4. Compare vanilla markers and cTab user markers. Their normal dimensions,
+5. Compare vanilla markers and cTab user markers. Their normal dimensions,
    overlays, colors, and behavior must remain intact. Rectangle and ellipse
    dimensions continue to use world units rather than icon canvas dimensions.
 

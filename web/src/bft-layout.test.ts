@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detailForScale, layoutContacts, type Contact, type ContactKind } from "./bft-layout";
+import { detailForScale, layoutContacts, metisTextBounds, type Contact, type ContactKind } from "./bft-layout";
 import { distanceTo } from "./bft-display";
 
 const viewport = { x: 0, y: 0, width: 800, height: 500 };
@@ -16,6 +16,27 @@ describe("BFT layout", () => {
     expect([0.1, 0.5, 1, 2, 8].map(detailForScale)).toEqual([
       "overview", "overview", "mixed", "close", "close"
     ]);
+  });
+
+  it("shows free Adaptive marker names across the 100 m and 50 m scales", () => {
+    const markers = [contact("arma", 120), contact("metis", 300), contact("area", 480), contact("ctab", 660)];
+    // On Abel the 64 px scale bar covers 100 m or 50 m on adjacent zoom levels.
+    for (const scale of [0.16, 0.64, 1.28, 2.56]) {
+      const items = layoutContacts(markers, viewport, [], "Adaptive", detailForScale(scale), null);
+      expect(items.filter(item => item.label)).toHaveLength(markers.length);
+    }
+  });
+
+  it("moves an overview marker name away from a group and hides it only when blocked", () => {
+    const enemy = contact("arma", 340, 250, "Enemy");
+    const contacts = [enemy, contact("group", 400)];
+    const items = layoutContacts(contacts, viewport, [], "Adaptive", "overview", null);
+    expect(items[0]?.symbol.kind).toBe("group");
+    expect(items[0]?.label?.x).toBe(420);
+    expect(items[1]?.label?.x).toBe(240);
+    const blocked = layoutContacts([enemy], viewport, [viewport], "Adaptive", "overview", null);
+    expect(blocked[0]?.label).toBeUndefined();
+    expect(layoutContacts([enemy], viewport, [], "Squad", "overview", null)[0]?.label).toBeUndefined();
   });
 
   it("protects the player from a nearby Arma tooltip by moving it to the left", () => {
@@ -75,6 +96,28 @@ describe("BFT layout", () => {
     expect(result.label?.x).toBeGreaterThan(470);
     const selected = layoutContacts(input, viewport, [], "Command", "mixed", "member")[0]!;
     expect(selected.badge).toBe("+2");
+  });
+
+  it.each([0.8, 1.2, 2])("fits Metis additional information above the right-hand designation at scale %s", scale => {
+    const text = { ...contact("metis"), radiusX: 16 * scale, radiusY: 16 * scale, labelWidth: 40 };
+    const left = metisTextBounds("mts_alphanum_lb_2_S", text.x, text.y, 256 * scale, 0)!;
+    const right = metisTextBounds("mts_alphanum_rb_3_L", text.x, text.y, 256 * scale, 0)!;
+    const placed = layoutContacts([text], viewport, [left, right], "Adaptive", "overview", null)[0]!.label!;
+    expect(placed.x).toBeGreaterThan(text.x + text.radiusX);
+    expect(placed.y + placed.height).toBeLessThan(right.y);
+    const cleared = layoutContacts([text], viewport, [left], "Adaptive", "overview", null)[0]!.label!;
+    expect(cleared.y).toBe(text.y - text.labelHeight / 2);
+  });
+
+  it("reserves Metis character slots, punctuation and date groups without blocking the transparent canvas", () => {
+    const bounds = (type: string, direction = 0) => metisTextBounds(type, 0, 0, 256, direction);
+    expect(bounds("mts_alphanum_lb_2_S")).toEqual({ x: -34, y: 4, width: 18, height: 14 });
+    expect(bounds("MTS_SPECIAL_RB_5_DOT")).toEqual({ x: 16, y: 4, width: 36, height: 14 });
+    expect(bounds("mts_dtg_2_jan")).toEqual({ x: -46, y: -18, width: 30, height: 14 });
+    expect(bounds("mts_alphanum_rb_0_C", 90)?.x).toBeCloseTo(-18);
+    expect(bounds("mts_alphanum_rb_0_C", 90)?.y).toBeCloseTo(16);
+    expect(bounds("mts_red_frameshape")).toBeUndefined();
+    expect(bounds("mts_special_textmarker")).toBeUndefined();
   });
 
   it("keeps all Metis components independent while ranking overlapping Arma icons", () => {

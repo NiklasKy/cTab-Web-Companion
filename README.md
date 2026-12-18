@@ -1,10 +1,10 @@
 # cTab Web Companion
 
-cTab Web Companion is a read-only Arma 3 client mod that mirrors cTab and regular map data into a browser on the same computer. It is intended for players who want to use a second display as a practical cTab map.
+cTab Web Companion is a read-only Arma 3 client mod that mirrors cTab and regular map data into a browser on the same computer. Optional LAN sharing lets other devices on a trusted private network display the map.
 
 ## Status
 
-Version 1.0.5 supports original cTab 2.2.2.1, cTab Devastator Edition 2.3.0.0, and the cTab provider integrated into the 60th Solar Detachment AuxMod through one shared read-only adapter contract. It includes lifecycle heartbeats, automatic companion shutdown and bounded restart, safe cache limits, and non-tactical diagnostics alongside the live map and adapter implementation.
+Version 1.0.6 supports original cTab 2.2.2.1, cTab Devastator Edition 2.3.0.0, and the cTab provider integrated into the 60th Solar Detachment AuxMod through one shared read-only adapter contract. It includes lifecycle heartbeats, automatic companion shutdown and bounded restart, safe cache limits, and non-tactical diagnostics alongside the live map and adapter implementation.
 
 The first edition targets:
 
@@ -15,7 +15,7 @@ The first edition targets:
 - Vanilla and community terrains resolved by exact Arma world name or catalog alias through PlanOps Atlas and cached locally
 - Steam Workshop-only installation and updates
 
-The MVP is display-only. Marker editing, cTab messaging, video feeds, remote access, and LAN hosting are outside the initial scope.
+The display is read-only. Marker editing, cTab messaging, video feeds and internet hosting are outside the scope.
 
 Author: `[GRP9] NiklasKy`
 
@@ -30,17 +30,29 @@ Author: `[GRP9] NiklasKy`
 
 Use **OPEN cWEB** at the top right of the mission pause menu to reopen a closed browser tab.
 
+### Network sharing
+
+1. Enter a mission with map access. On the game PC, click the network icon at the right of the top bar.
+2. Select the Windows adapter connected to your trusted private network and enable **LAN access**. The second device needs a browser on the same IPv4 subnet. Only the game PC needs Arma.
+3. Scan the QR code or open the displayed HTTPS address and enter the 12-character code. Keep the code and link private. They have no countdown while sharing is active. Pairing consumes both and automatically displays a fresh invitation for the next device. Choose **Generate new code** to replace both at any time or to resume pairing after eight failed attempts.
+4. The companion generates a new self-signed certificate for each activation. Expand **Verify the self-signed certificate** on the PC and match the SHA-256 fingerprint on the other device before trusting it. **Save public certificate** exports the public certificate for clients that support explicit trust. If your browser cannot verify or trust it, use the local display. Never disable browser certificate checks.
+5. The PC displays paired browser sessions and their IP addresses. Each viewer controls its own zoom, layers, tracking view, player follow and map brightness. Use **Disconnect** to revoke one session, **Disconnect all** to revoke all sessions and replace the current invitation, or turn off **LAN access** to close the listener.
+
+Sharing is off by default. Windows must classify the selected network as **Private**. If the firewall blocks access, allow only the companion executable on TCP 8765 on that private network from the local subnet. Keep router port forwarding disabled. The companion never changes firewall rules or network profiles. Closing the PC browser keeps sharing active. Reopen **OPEN cWEB** in Arma to manage it.
+
+Sharing stops at mission end, mission change, loss of a map, position or BFT capability, network profile or adapter loss, and companion shutdown. A new session or an IP address change requires pairing again. The existing heartbeat timeout covers interrupted game shutdowns.
+
 ### Terrain sources
 
 1. The companion tries cached or online PlanOps Atlas coverage first.
-2. Missing or incompatible metadata, or a completely unavailable tile view, triggers the local satellite fallback. The active terrain must have a matching WRP world size and a complete set of supported PBO satellite textures with verifiable material transforms. The local view uses geographic texture data, without the in-game vector overlays for buildings and place names. No Arma or Workshop assets are included in the mod package.
+2. Missing or incompatible metadata, or a completely unavailable tile view, triggers the local satellite fallback. The addon checks the loaded PBOs for the exact world file path once per mission. This resolves split installations such as CUP Terrains Core and CWA, where the configuration and the WRP belong to different mods. The active terrain must have a matching WRP world size and a complete set of supported PBO satellite textures with verifiable material transforms. The local view uses geographic texture data, without the in-game vector overlays for buildings and place names. No Arma or Workshop assets are included in the mod package.
 3. Encrypted EBOs, unavailable mod directories and unsupported map layouts can leave only the coordinate grid. GPS-only access continues to show the grid and own position without loading map imagery.
 
 The **Unit panel** shows the mission, terrain and active map source. Grid lines use the active world's CfgWorlds offsets, signed steps and label formats. Player and marker positions stay in local Arma metres. Older snapshots that lack grid settings use the standard metric grid.
 
 ### Tracking views
 
-- **Adaptive** starts with the map expanded. Zoom out for group, vehicle and cTab point names. Zoom in for squad and map labels, then individual AI names.
+- **Adaptive** starts with the map expanded. Map marker labels appear at every zoom level where they fit. Group, vehicle and cTab point names take priority over regular map labels. Zoom in for squad names, then individual AI names.
 - **Squad** puts human squad members in a scrollable strip using their team colors and gives their names priority.
 - **Command** opens the player group and vehicle list with live distances. The **Unit panel** toggle works in every view.
 
@@ -91,8 +103,8 @@ Build the complete unsigned local test mod with:
 
 The command runs the project validation suite, then creates:
 
-- `build\@cTab Web Companion Test v47` for the Arma Launcher **Local mod** action
-- `build\cTab-Web-Companion-Test-v47.zip` as a portable copy of the same folder
+- `build\@cTab Web Companion Test v52` for the Arma Launcher **Local mod** action
+- `build\cTab-Web-Companion-Test-v52.zip` as a portable copy of the same folder
 
 The generated `README_TESTING.md` contains the editor, browser, RPT, and shutdown checklist. BattlEye must remain disabled for this unsigned development smoke test.
 
@@ -116,7 +128,7 @@ standard Program Files library, pass their directory explicitly:
 .\tools\Build-PublicMod.ps1 -SigningToolsDirectory "X:\SteamLibrary\steamapps\common\Arma 3 Tools\DSSignFile"
 ```
 
-The generated Publisher folder is `build\public\1.0.5\@cTab Web Companion`.
+The generated Publisher folder is `build\public\1.0.6\@cTab Web Companion`.
 PBO signature verification and BattlEye approval of the native binaries remain
 separate release checks.
 

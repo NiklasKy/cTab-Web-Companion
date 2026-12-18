@@ -77,8 +77,8 @@ private _isHumanPlayer = {
                 ["direction", 0],
                 ["side", [_objectSide] call _sideName],
                 ["color", _blueColor],
-                ["icon_path", _iconPath select [0, 512]],
-                ["overlay_icon_path", _overlayPath select [0, 512]]
+                ["icon_path", [_iconPath, _edition] call CTabWeb_fnc_ctabIconPath],
+                ["overlay_icon_path", [_overlayPath, _edition] call CTabWeb_fnc_ctabIconPath]
             ];
             _trackedVehicles pushBack _object;
         };
@@ -135,8 +135,8 @@ private _isHumanPlayer = {
                     ["direction", 0],
                     ["side", [_objectSide] call _sideName],
                     ["color", _blueColor],
-                    ["icon_path", _iconPath select [0, 512]],
-                    ["overlay_icon_path", _overlayPath select [0, 512]]
+                    ["icon_path", [_iconPath, _edition] call CTabWeb_fnc_ctabIconPath],
+                    ["overlay_icon_path", [_overlayPath, _edition] call CTabWeb_fnc_ctabIconPath]
                 ];
             };
         };
@@ -179,7 +179,7 @@ private _isHumanPlayer = {
                     ["direction", getDirVisual _unitVehicle],
                     ["side", [_objectSide] call _sideName],
                     ["color", _teamColor],
-                    ["icon_path", _iconPath select [0, 512]],
+                    ["icon_path", [_iconPath, _edition] call CTabWeb_fnc_ctabIconPath],
                     ["overlay_icon_path", ""]
                 ];
             };

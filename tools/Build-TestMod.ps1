@@ -2,9 +2,9 @@
 param(
     [switch]$SkipValidation,
     [ValidatePattern('^@cTab Web Companion Test(?: v[0-9]+)?$')]
-    [string]$StageFolderName = "@cTab Web Companion Test v47",
+    [string]$StageFolderName = "@cTab Web Companion Test v52",
     [ValidatePattern('^cTab-Web-Companion-Test(?:-v[0-9]+)?\.zip$')]
-    [string]$ArchiveFileName = "cTab-Web-Companion-Test-v47.zip"
+    [string]$ArchiveFileName = "cTab-Web-Companion-Test-v52.zip"
 )
 
 Set-StrictMode -Version Latest
@@ -95,7 +95,7 @@ try {
     $manifest = [ordered]@{
         Product = "cTab Web Companion"
         Author = "[GRP9] NiklasKy"
-        Version = "1.0.5-test-v47"
+        Version = "1.0.6-test-v52"
         GeneratedAtUtc = [DateTime]::UtcNow.ToString("o")
         Signed = $false
         BattlEyeApproved = $false

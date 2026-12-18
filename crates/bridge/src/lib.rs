@@ -224,6 +224,11 @@ impl ReplayBuffer {
         let Ok(frame) = serde_json::from_slice::<BridgeFrame>(payload) else {
             return false;
         };
+        if let BridgeMessage::EndSession { session_id } = &frame.message
+            && self.session_id.as_ref() == Some(session_id)
+        {
+            *self = Self::default();
+        }
         let BridgeMessage::Publish { envelope } = frame.message else {
             return false;
         };
@@ -486,6 +491,25 @@ fn dispatch(function: &str, arguments: &[String]) -> Result<String, BridgeError>
             ensure_started()?.enqueue(envelope)?;
             Ok(r#"{"ok":true,"status":"queued"}"#.to_owned())
         }
+        "end_session" => {
+            let [session_id] = arguments else {
+                return Err(BridgeError::InvalidPayload(
+                    "expected one session ID".into(),
+                ));
+            };
+            if session_id.is_empty()
+                || session_id.len() > ctab_web_protocol::MAX_SESSION_ID_BYTES
+                || !session_id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'+'))
+            {
+                return Err(BridgeError::InvalidPayload("invalid session ID".into()));
+            }
+            ensure_started()?.enqueue_message(BridgeMessage::EndSession {
+                session_id: session_id.clone(),
+            })?;
+            Ok(r#"{"ok":true,"status":"end_queued"}"#.to_owned())
+        }
         "open_browser" => {
             ensure_started()?.request_browser_open()?;
             Ok(r#"{"ok":true,"status":"browser_open_requested"}"#.to_owned())
@@ -746,6 +770,30 @@ mod tests {
             serde_json::from_slice(&payload).expect("decode browser-open request");
         assert_eq!(frame.pipe_token, "a".repeat(64));
         assert_eq!(frame.message, BridgeMessage::OpenBrowser {});
+    }
+
+    #[test]
+    fn end_session_clears_only_the_matching_replay_state() {
+        let mut replay = ReplayBuffer::default();
+        let encode = |message| {
+            serde_json::to_vec(&BridgeFrame {
+                pipe_token: "a".repeat(64),
+                message,
+            })
+            .unwrap()
+        };
+        let snapshot = synthetic_snapshot();
+        let session_id = snapshot.session_id.clone();
+        replay.observe(&encode(BridgeMessage::Publish { envelope: snapshot }));
+        replay.observe(&encode(BridgeMessage::EndSession {
+            session_id: "stale".into(),
+        }));
+        assert!(replay.snapshot.is_some());
+        replay.observe(&encode(BridgeMessage::EndSession { session_id }));
+        assert!(replay.snapshot.is_none() && replay.session_id.is_none());
+        assert!(dispatch("end_session", &[]).is_err());
+        assert!(dispatch("end_session", &["".into()]).is_err());
+        assert!(dispatch("end_session", &["id".into(), "extra".into()]).is_err());
     }
 
     #[test]

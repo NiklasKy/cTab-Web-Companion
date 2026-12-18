@@ -44,17 +44,12 @@ if (_hasMap || _hasOwnPosition) then {
     };
 };
 if (_hasMap) then {
-    private _wrp = getText (_worldConfig >> "worldName");
-    private _source = configSourceMod (_worldConfig >> "worldName");
-    if (_source isEqualTo "") then { _source = configSourceMod _worldConfig; };
-    private _mods = missionNamespace getVariable ["CTabWeb_loadedModLookup", createHashMap];
-    private _identity = _mods getOrDefault [toLower _source, ["0", ""]];
-    if (_wrp isNotEqualTo "" && { count _wrp <= 512 } && { count _source <= 128 }) then {
-        _terrain set ["local_source", createHashMapFromArray [
-            ["wrp", _wrp], ["mod_directory", _source],
-            ["workshop_id", _identity param [0, "0", [""]]]
-        ]];
+    // The world and its mounted archives are constant throughout the mission.
+    if (isNil { missionNamespace getVariable "CTabWeb_localTerrainSource" }) then {
+        missionNamespace setVariable ["CTabWeb_localTerrainSource", [_worldConfig] call CTabWeb_fnc_resolveTerrainSource];
     };
+    private _source = missionNamespace getVariable "CTabWeb_localTerrainSource";
+    if (count _source > 0) then { _terrain set ["local_source", _source]; };
 };
 private _currentMissionName = missionName;
 if (_currentMissionName isEqualTo "") then { _currentMissionName = "Arma 3 Mission"; };

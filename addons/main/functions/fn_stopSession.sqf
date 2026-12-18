@@ -13,4 +13,5 @@ for "_offset" from 0 to ((count _markerIds) - 1) step 256 do {
         ["removed", _markerIds select [_offset, 256]]
     ]] call CTabWeb_fnc_publish;
 };
+"ctab_web_bridge" callExtension ["end_session", [missionNamespace getVariable ["CTabWeb_sessionId", ""]]];
 diag_log "[cTab Web Companion] Mission session stopped and browser state cleared.";

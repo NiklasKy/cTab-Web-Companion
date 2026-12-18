@@ -4,6 +4,7 @@ mod cache;
 mod checkpoint;
 mod local_terrain;
 mod marker_icons;
+mod sharing;
 mod stream;
 mod terrain;
 
@@ -64,6 +65,7 @@ pub struct RunningCompanion {
     server_task: JoinHandle<Result<(), std::io::Error>>,
     pipe_task: JoinHandle<Result<(), CompanionError>>,
     watchdog_task: JoinHandle<()>,
+    _stop_sharing: tokio_util::sync::DropGuard,
 }
 
 impl RunningCompanion {
@@ -113,6 +115,7 @@ pub enum CompanionError {
 
 #[derive(Debug)]
 struct AppState {
+    sharing: sharing::Sharing,
     expected_origin: String,
     browser_token: String,
     pipe_token: String,
@@ -170,6 +173,7 @@ async fn start_with_browser_opener(
     let marker_icons = MarkerIconService::new(options.arma_root.clone())
         .map_err(|_| CompanionError::MarkerIcons)?;
     let state = Arc::new(AppState {
+        sharing: sharing::Sharing::default(),
         expected_origin,
         browser_token: browser_token.clone(),
         pipe_token: options.pipe_token,
@@ -190,6 +194,38 @@ async fn start_with_browser_opener(
         .route("/health", get(health))
         .route("/status/{token}", get(companion_status))
         .route("/ws", get(websocket_upgrade))
+        .route(
+            "/sharing",
+            axum::routing::post(sharing::manage).layer(axum::extract::DefaultBodyLimit::max(1024)),
+        )
+        .merge(map_routes().route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            authorize_local_map,
+        )))
+        .fallback(static_asset)
+        .layer(middleware::from_fn(security_headers))
+        .with_state(Arc::clone(&state));
+    let server_task = tokio::spawn(async move { axum::serve(listener, app).await });
+    let pipe_name = options.pipe_name;
+    let pipe_state = Arc::clone(&state);
+    let pipe_task =
+        tokio::spawn(async move { pipe_server_loop(&pipe_name, pipe_state, browser_opener).await });
+    let stop_sharing = state.sharing.shutdown.clone().drop_guard();
+    let watchdog_task = tokio::spawn(async move { heartbeat_watchdog(state).await });
+
+    Ok(RunningCompanion {
+        address,
+        browser_token,
+        server_task,
+        pipe_task,
+        watchdog_task,
+        _stop_sharing: stop_sharing,
+    })
+}
+
+// Both listeners mount exactly the same read-only assets with separate authorization.
+fn map_routes() -> Router<Arc<AppState>> {
+    Router::new()
         .route(
             "/terrain/{token}/{world_name}/metadata",
             get(terrain_metadata),
@@ -212,23 +248,21 @@ async fn start_with_browser_opener(
             get(marker_overlay_icon),
         )
         .route("/entity-icon/{token}/{slot}/{entity_id}", get(entity_icon))
-        .fallback(static_asset)
-        .layer(middleware::from_fn(security_headers))
-        .with_state(Arc::clone(&state));
-    let server_task = tokio::spawn(async move { axum::serve(listener, app).await });
-    let pipe_name = options.pipe_name;
-    let pipe_state = Arc::clone(&state);
-    let pipe_task =
-        tokio::spawn(async move { pipe_server_loop(&pipe_name, pipe_state, browser_opener).await });
-    let watchdog_task = tokio::spawn(async move { heartbeat_watchdog(state).await });
+}
 
-    Ok(RunningCompanion {
-        address,
-        browser_token,
-        server_task,
-        pipe_task,
-        watchdog_task,
-    })
+async fn authorize_local_map(
+    State(state): State<Arc<AppState>>,
+    Path(params): Path<HashMap<String, String>>,
+    request: Request<Body>,
+    next: Next,
+) -> Response {
+    if !params
+        .get("token")
+        .is_some_and(|token| constant_time_equal(token, &state.browser_token))
+    {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    next.run(request).await
 }
 
 async fn companion_status(
@@ -305,6 +339,7 @@ async fn heartbeat_watchdog(state: Arc<AppState>) {
         let startup_idle = last_heartbeat.is_none()
             && now.saturating_duration_since(state.started_at) >= STARTUP_IDLE_TIMEOUT;
         if expired || startup_idle {
+            state.sharing.shutdown.cancel();
             record_diagnostic(
                 &state,
                 if expired {
@@ -333,11 +368,9 @@ fn record_diagnostic(state: &AppState, event: &'static str) {
 
 async fn entity_icon(
     State(state): State<Arc<AppState>>,
-    Path((token, slot, entity_id)): Path<(String, String, String)>,
+    Path((_, slot, entity_id)): Path<(String, String, String)>,
 ) -> Response {
-    if !constant_time_equal(&token, &state.browser_token)
-        || !matches!(slot.as_str(), "primary" | "overlay")
-    {
+    if !matches!(slot.as_str(), "primary" | "overlay") {
         return StatusCode::NOT_FOUND.into_response();
     }
     let icon_path = {
@@ -394,11 +427,8 @@ fn validate_options(options: &CompanionOptions) -> Result<(), CompanionError> {
 
 async fn marker_icon(
     State(state): State<Arc<AppState>>,
-    Path((token, marker_type)): Path<(String, String)>,
+    Path((_, marker_type)): Path<(String, String)>,
 ) -> Response {
-    if !constant_time_equal(&token, &state.browser_token) {
-        return StatusCode::NOT_FOUND.into_response();
-    }
     let icon_path = {
         let current = state.current_snapshot.read().await;
         let Some(envelope) = current.as_ref() else {
@@ -421,11 +451,8 @@ async fn marker_icon(
 
 async fn marker_overlay_icon(
     State(state): State<Arc<AppState>>,
-    Path((token, marker_type)): Path<(String, String)>,
+    Path((_, marker_type)): Path<(String, String)>,
 ) -> Response {
-    if !constant_time_equal(&token, &state.browser_token) {
-        return StatusCode::NOT_FOUND.into_response();
-    }
     let icon_path = {
         let current = state.current_snapshot.read().await;
         let Some(envelope) = current.as_ref() else {
@@ -474,11 +501,8 @@ async fn health() -> impl IntoResponse {
 
 async fn terrain_metadata(
     State(state): State<Arc<AppState>>,
-    Path((token, world_name)): Path<(String, String)>,
+    Path((_, world_name)): Path<(String, String)>,
 ) -> Response {
-    if !constant_time_equal(&token, &state.browser_token) {
-        return StatusCode::NOT_FOUND.into_response();
-    }
     let Some(terrain) = active_terrain(&state, &world_name).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -502,11 +526,8 @@ async fn terrain_metadata(
 
 async fn terrain_tile(
     State(state): State<Arc<AppState>>,
-    Path((token, world_name, zoom, x, y)): Path<(String, String, u8, u32, u32)>,
+    Path((_, world_name, zoom, x, y)): Path<(String, String, u8, u32, u32)>,
 ) -> Response {
-    if !constant_time_equal(&token, &state.browser_token) {
-        return StatusCode::NOT_FOUND.into_response();
-    }
     let Some(terrain) = active_terrain(&state, &world_name).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -527,11 +548,8 @@ async fn terrain_tile(
 
 async fn local_metadata(
     State(state): State<Arc<AppState>>,
-    Path((token, world)): Path<(String, String)>,
+    Path((_, world)): Path<(String, String)>,
 ) -> Response {
-    if !constant_time_equal(&token, &state.browser_token) {
-        return StatusCode::NOT_FOUND.into_response();
-    }
     let Some(info) = active_terrain(&state, &world).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -556,11 +574,8 @@ async fn local_metadata(
 
 async fn local_tile(
     State(state): State<Arc<AppState>>,
-    Path((token, world, z, x, y)): Path<(String, String, u8, u32, u32)>,
+    Path((_, world, z, x, y)): Path<(String, String, u8, u32, u32)>,
 ) -> Response {
-    if !constant_time_equal(&token, &state.browser_token) {
-        return StatusCode::NOT_FOUND.into_response();
-    }
     let Some(info) = active_terrain(&state, &world).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -650,6 +665,10 @@ async fn websocket_session(mut socket: WebSocket, state: Arc<AppState>) {
         return;
     }
 
+    stream_session(&mut socket, &state, None).await;
+}
+
+async fn stream_session(socket: &mut WebSocket, state: &AppState, mission: Option<&str>) {
     let mut updates = state.updates.subscribe();
     let mut browser_sequence = 0;
     let mut source_cursor: Option<(String, u64)> = None;
@@ -657,7 +676,7 @@ async fn websocket_session(mut socket: WebSocket, state: Arc<AppState>) {
     let snapshot = state.current_snapshot.read().await.clone();
     if let Some(snapshot) = snapshot {
         source_cursor = Some((snapshot.session_id.clone(), snapshot.sequence));
-        if send_envelope(&mut socket, &snapshot, &mut browser_sequence)
+        if send_envelope(socket, &snapshot, &mut browser_sequence, mission)
             .await
             .is_err()
         {
@@ -674,17 +693,17 @@ async fn websocket_session(mut socket: WebSocket, state: Arc<AppState>) {
                             *session == envelope.session_id && *sequence >= envelope.sequence
                         }) { continue; }
                         source_cursor = Some((envelope.session_id.clone(), envelope.sequence));
-                        if send_envelope(&mut socket, &envelope, &mut browser_sequence).await.is_err() {
+                        if send_envelope(socket, &envelope, &mut browser_sequence, mission).await.is_err() {
                             return;
                         }
                     }
                     Err(broadcast::error::RecvError::Lagged(_)) => {
-                        record_diagnostic(&state, "websocket_resynchronized");
+                        record_diagnostic(state, "websocket_resynchronized");
                         updates = state.updates.subscribe();
                         let snapshot = state.current_snapshot.read().await.clone();
                         if let Some(snapshot) = snapshot {
                             source_cursor = Some((snapshot.session_id.clone(), snapshot.sequence));
-                            if send_envelope(&mut socket, &snapshot, &mut browser_sequence).await.is_err() {
+                            if send_envelope(socket, &snapshot, &mut browser_sequence, mission).await.is_err() {
                                 return;
                             }
                         }
@@ -709,7 +728,13 @@ async fn send_envelope(
     socket: &mut WebSocket,
     envelope: &Envelope,
     sequence: &mut u64,
+    mission: Option<&str>,
 ) -> Result<(), ()> {
+    // A mission transition can wake a waiting viewer and its cancellation
+    // concurrently. Never serialize a new mission onto the old connection.
+    if mission.is_some_and(|id| id != envelope.session_id) {
+        return Err(());
+    }
     let mut frames = stream::BrowserFrames::new(envelope.clone(), *sequence);
     for encoded in frames.by_ref() {
         tokio::time::timeout(
@@ -764,6 +789,18 @@ async fn pipe_server_loop(
             }
 
             match frame.message {
+                BridgeMessage::EndSession { session_id } => {
+                    let mut current = state.current_snapshot.write().await;
+                    if current
+                        .as_ref()
+                        .is_some_and(|env| env.session_id == session_id)
+                    {
+                        state.sharing.stop();
+                        *current = None;
+                        checkpoints = checkpoint::CheckpointAssembler::default();
+                        record_diagnostic(&state, "mission_ended");
+                    }
+                }
                 BridgeMessage::OpenBrowser {} => open_browser_now(&state, &browser_opener),
                 BridgeMessage::Publish { mut envelope } => {
                     if envelope.validate().is_err() {
@@ -842,6 +879,9 @@ async fn accept_envelope(state: &AppState, envelope: &Envelope) -> bool {
             let is_new_session = current
                 .as_ref()
                 .is_none_or(|snapshot| snapshot.session_id != envelope.session_id);
+            if is_new_session || sharing::lost_access(current.as_ref(), envelope) {
+                state.sharing.stop();
+            }
             *current = Some(envelope.clone());
             if is_new_session {
                 record_diagnostic(state, "mission_ready");

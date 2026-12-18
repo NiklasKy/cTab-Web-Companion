@@ -8,9 +8,9 @@ class CfgPatches
         requiredAddons[] = {};
         units[] = {};
         weapons[] = {};
-        version = "1.0.5";
-        versionStr = "1.0.5";
-        versionAr[] = { 1, 0, 5 };
+        version = "1.0.6";
+        versionStr = "1.0.6";
+        versionAr[] = { 1, 0, 6 };
     };
 };
 
@@ -41,8 +41,10 @@ class CfgFunctions
             class detectCtabEdition {};
             class collectCapabilities {};
             class ctabMarkerType {};
+            class ctabIconPath {};
             class collectCtabEntities {};
             class collectCtabMarkers {};
+            class resolveTerrainSource {};
             class collectSnapshot {};
             class publishSnapshot {};
             class stopSession {};

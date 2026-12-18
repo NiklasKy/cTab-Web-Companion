@@ -60,7 +60,40 @@ function allowLabel(c: Contact, mode: DisplayMode, detail: Detail): boolean {
   if (c.kind === "ctab" || c.kind === "group" || c.kind === "vehicle") return true;
   if (mode === "Squad") return c.kind === "member";
   if (mode === "Command") return c.kind !== "member" || detail === "close";
-  return detail !== "overview";
+  // In Adaptive, free space decides whether map annotations fit at any scale.
+  return c.kind !== "member" || detail !== "overview";
+}
+
+// Metis draws each character on a separate 256-unit canvas at the frame's
+// anchor. Reserve the row up to that slot, including month names in date groups.
+export function metisTextBounds(
+  type: string, x: number, y: number, canvasSize: number, direction: number
+): Box | undefined {
+  const lower = /^mts_(?:alphanum|special)_(lb|rb)_([0-5])_/i.exec(type);
+  let slots: number;
+  if (lower) {
+    slots = Number(lower[2]) + 1;
+  } else {
+    const date = /^mts_dtg_(1[01]|[0-9])_([a-z0-9]{1,3})$/i.exec(type);
+    if (!date) return undefined;
+    slots = Number(date[1]) + date[2]!.length;
+  }
+
+  const scale = canvasSize / 256;
+  // Allow six units per character, starting just outside the 32-unit frame.
+  const width = slots * 6 * scale, height = 14 * scale;
+  const dx = (lower?.[1]?.toLowerCase() === "rb" ? 1 : -1) * (16 * scale + width / 2);
+  const dy = (lower ? 11 : -11) * scale;
+  if (direction === 0) return { x: x + dx - width / 2, y: y + dy - height / 2, width, height };
+
+  const angle = direction * Math.PI / 180;
+  const cos = Math.cos(angle), sin = Math.sin(angle);
+  const w = Math.abs(width * cos) + Math.abs(height * sin);
+  const h = Math.abs(width * sin) + Math.abs(height * cos);
+  return {
+    x: x + dx * cos - dy * sin - w / 2, y: y + dx * sin + dy * cos - h / 2,
+    width: w, height: h
+  };
 }
 
 // Index only occupied screen cells. Large inventories must not scan all previous
@@ -161,10 +194,11 @@ export function layoutContacts(
     const left = box.x - w - 5, right = box.x + box.width + 5;
     const above = box.y - h - 5, below = box.y + box.height + 5;
     const midX = symbol.x - w / 2, midY = symbol.y - h / 2;
-    const options: [number, number][] = [
-      [right, midY], [left, midY], [midX, above], [midX, below],
-      [right, above], [left, above], [right, below], [left, below]
-    ];
+    const options: [number, number][] = [[right, midY]];
+    // Keep additional information on the right, above the higher formation text.
+    if (focus.kind === "metis") options.push([right, symbol.y - h]);
+    options.push([left, midY], [midX, above], [midX, below],
+      [right, above], [left, above], [right, below], [left, below]);
     for (const [x, y] of options) {
       const label = { x: Math.round(x), y: Math.round(y), width: w, height: h };
       const padded = { x: label.x - 2, y: label.y - 2, width: w + 4, height: h + 4 };

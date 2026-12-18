@@ -246,6 +246,7 @@ pub enum BridgeMessage {
     Publish { envelope: Envelope },
     // An empty struct variant enforces deny_unknown_fields for this command.
     OpenBrowser {},
+    EndSession { session_id: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

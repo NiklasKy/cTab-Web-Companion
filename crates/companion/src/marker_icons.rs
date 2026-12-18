@@ -884,6 +884,31 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires CTAB_ARMA_ROOT and the original cTab Workshop item 871504836"]
+    fn loads_the_reported_bft_vehicle_icon_only_with_its_ctab_provider() {
+        let arma_root = std::env::var_os("CTAB_ARMA_ROOT")
+            .map(PathBuf::from)
+            .expect("CTAB_ARMA_ROOT is required");
+        let temporary = tempfile::tempdir().unwrap();
+        let mut service = MarkerIconService::new(Some(arma_root)).unwrap();
+        service.cache_root = temporary.path().join("cache");
+
+        let path = r"\cTab\img\b_mech_inf_wheeled.paa";
+        assert!(matches!(
+            service.icon_blocking("entity_vehicle", path),
+            Err(MarkerIconError::InvalidRequest)
+        ));
+        let descriptor =
+            serde_json::to_string(&[MOD_ICON_DESCRIPTOR, "@cTab", "871504836", "", path]).unwrap();
+        let png = service
+            .icon_blocking("entity_vehicle", &descriptor)
+            .unwrap();
+        let image = image::load_from_memory(&png).unwrap().to_rgba8();
+        assert!(image.pixels().any(|pixel| pixel[3] > 0));
+        assert!(image.pixels().any(|pixel| pixel[3] == 0));
+    }
+
+    #[test]
     #[ignore = "requires CTAB_ARMA_ROOT and the installed Metis Workshop item 1508091616"]
     fn converts_installed_metis_components_without_bundling_third_party_assets() {
         let arma_root = std::env::var_os("CTAB_ARMA_ROOT")

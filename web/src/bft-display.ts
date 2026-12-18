@@ -1,6 +1,6 @@
 import L from "leaflet";
 import {
-  detailForScale, entityDisplayCategory, layoutContacts, markerCategory,
+  detailForScale, entityDisplayCategory, layoutContacts, markerCategory, metisTextBounds,
   type Box, type Contact, type ContactKind, type DisplayMode
 } from "./bft-layout";
 import type { Point2, SessionSnapshot, TacticalEntity, TacticalMarker } from "./protocol";
@@ -114,11 +114,17 @@ export class BftDisplay {
       const point = map.latLngToContainerPoint(anchor);
       const onScreen = point.x >= 0 && point.x <= viewport.width && point.y >= 0 && point.y <= viewport.height;
       const radius = kind === "player" ? 20 : source.overlay_icon_path ? 22 : 14;
-      // Metis stores a small glyph in the center of a large transparent canvas.
-      // Reserve its visible footprint, leaving the full texture scale untouched.
+      // Metis reserves a central frame plus separate rows of offset characters.
+      // The texture uses object-fit: contain inside the full transparent canvas.
       const halfWidth = (host?.offsetWidth ?? 0) / 2;
       const halfHeight = (host?.offsetHeight ?? 0) / 2;
       const metis = marker && kind === "metis";
+      if (metis && halfWidth && halfHeight) {
+        const bounds = metisTextBounds(source.marker_type, point.x, point.y,
+          2 * Math.min(halfWidth, halfHeight), source.direction);
+        if (bounds && bounds.x < viewport.width && bounds.y < viewport.height
+          && bounds.x + bounds.width > 0 && bounds.y + bounds.height > 0) obstacles.push(bounds);
+      }
       const contact: Contact = {
         key, kind, ai: !marker && source.is_ai === true,
         priority: marker ? source.draw_priority ?? 0 : 0,

@@ -31,6 +31,15 @@ describe("Arma-style metric grid", () => {
     expect(buildVisibleGridPositions(0, 10000000, 10000000, 1)).toEqual([]);
   });
 
+  it("keeps Abel's southward grid aligned with the CWA satellite layer", () => {
+    const [ex, ny] = terrainAxes({ offset_x: 0, offset_y: 0, levels: [
+      { step_x: 100, step_y: 100, format_x: "000", format_y: "000" },
+      { step_x: 1000, step_y: 1000, format_x: "00", format_y: "00" }
+    ] }, 12800, 0.64);
+    expect(gridLines(ex, 7800, 7800, 12800)[0]?.label).toBe("078");
+    expect(gridLines(ny, 10200, 10200, 12800)[0]?.label).toBe("026");
+  });
+
   it("handles southward labels and rectangular cells", () => {
     const [ex, ny] = terrainAxes({ offset_x: 0, offset_y: 0, levels: [
       { step_x: 200, step_y: 100, format_x: "Aa", format_y: "00" }

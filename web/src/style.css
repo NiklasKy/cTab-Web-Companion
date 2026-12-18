@@ -548,3 +548,69 @@ body { background: #080d10; }
 @media (max-height: 600px) {
   .side-panel { overflow-y: auto; grid-template-rows: auto minmax(120px, 1fr) auto; }
 }
+
+/* Network sharing remains outside the scrollable map controls. */
+@media (min-width: 1061px) {
+  .topbar:has(.network-button) { grid-template-columns: auto auto minmax(0, 1fr) 42px; }
+}
+.topbar .network-button {
+  display: grid; width: 40px; height: 40px; justify-self: end; place-items: center;
+  padding: 0; border-radius: 8px; border: 1px solid #2c414e; background: #101b21;
+}
+.network-button img { width: 22px; height: 22px; }
+.topbar .network-button.sharing-on { background: #124c41; border-color: #54d6b3; }
+.sharing-dialog, .viewer-gate form {
+  color: #e4eef6; background: #101a21; border: 1px solid #354b5b; border-radius: 14px;
+  padding: 0; width: min(474px, calc(100vw - 24px)); max-width: none; font-size: .87rem;
+  box-shadow: 0 16px 70px #0009; line-height: 1.5;
+}
+.sharing-dialog { max-height: calc(100dvh - 26px); overscroll-behavior: contain; }
+.sharing-dialog::backdrop { background: #02080dc9; }
+.sharing-heading, .sharing-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sharing-heading { padding: 10px 12px 10px 20px; font-size: 1.05rem; border-bottom: 1px solid #2a3943; }
+.sharing-dialog .action-button, .viewer-gate button {
+  font-size: .79rem; border: 1px solid #344d60; background: #192936; color: #cde6fc;
+}
+.sharing-heading .action-button { font-size: 1.35rem; background: none; border: 0; }
+.sharing-dialog .action-button:disabled { opacity: .48; cursor: default; }
+.sharing-dialog [role=switch] { min-width: 78px; border-radius: 22px; }
+.sharing-dialog [role=switch]::before { content: ""; display: inline-block; vertical-align: middle; width: 12px; height: 12px; margin-right: 7px; background: #8a9eae; border-radius: 50%; }
+.sharing-dialog [aria-checked=true] { border-color: #419a87; background: #114137; color: #affeeb; }
+.sharing-dialog [aria-checked=true]::before { background: #70ebc6; }
+.sharing-content, .sharing-panel, .viewer-gate form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.sharing-content { padding: 16px 20px 20px; }
+.sharing-content span, .sharing-hint, .viewer-gate span { display: block; color: #a4b9c9; font-size: .79rem; }
+.sharing-hint { margin-top: -6px; }
+.sharing-content select, .viewer-gate input {
+  width: 100%; padding: 10px; border: 1px solid #3c5262; border-radius: 6px; background: #0a141b;
+  color: #e4eef6; font: inherit;
+}
+.sharing-content select:disabled { opacity: .75; }
+.sharing-error:empty { display: none; }
+.sharing-error, .sharing-content .danger { color: #ffb0ac; }
+.sharing-content .danger { background: none; border-color: transparent; padding: 0 4px; }
+.invite-box { display: grid; grid-template-columns: 174px 1fr; align-items: center; gap: 16px; }
+.invite-box canvas { display: block; width: 100%; image-rendering: pixelated; border-radius: 6px; }
+.invite-info { display: grid; gap: 4px; min-width: 0; }
+.invite-info span:first-of-type, .sharing-url { color: #84c8ff; }
+.sharing-url { font-size: .78rem; overflow-wrap: anywhere; }
+.sharing-code { font: 700 1rem/1.5 ui-monospace, monospace; letter-spacing: 1px; }
+.sharing-content details { padding-block: 10px; border-block: 1px solid #2a3943; }
+.sharing-content summary { font-size: .8rem; color: #a8c8dd; cursor: pointer; }
+.sharing-content details span, .sharing-fingerprint { margin-block: 8px; }
+.sharing-fingerprint { word-break: break-all; font: .76rem/1.5 ui-monospace, monospace; }
+.sharing-devices .sharing-row { padding-block: 4px; }
+.viewer-gate { display: grid; place-items: center; height: 100%; background: #070f15; overflow: auto; }
+.viewer-gate form { text-align: center; padding: 28px; width: min(374px, calc(100vw - 28px)); font-size: 1.05rem; }
+.viewer-gate img { width: 56px; justify-self: center; }
+.viewer-gate input { text-transform: uppercase; text-align: center; letter-spacing: .12em; }
+.viewer-gate button { background: #15466d; color: white; }
+@media (max-width: 460px) {
+  .sharing-content { padding: 14px; }
+  .invite-box { grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center; }
+  .invite-box canvas { width: 182px; }
+}
+@media (max-width: 355px) {
+  .mode-picker .action-button { padding-inline: 6px; font-size: .675rem; }
+  .topbar .network-button { width: 34px; }
+}

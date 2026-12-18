@@ -64,6 +64,30 @@ describe("original cTab BFT icons", () => {
     expect(root.style.getPropertyValue("--ctab-bft-color")).toBe("#00ccff");
   });
 
+  it("replaces the AI vehicle dot when the cTab texture loads in a paired viewer", () => {
+    const icon = createCtabEntityIcon({
+      id: "ctab-original-vehicle:1:3",
+      label: "Alpha 1-3",
+      kind: "bft_vehicle",
+      is_ai: true,
+      position: { x: 100, y: 200 },
+      direction: 0,
+      side: "west",
+      color: "#155a93",
+      icon_path: JSON.stringify(["ctab_mod_icon_v1", "@cTab", "871504836", "", "\\cTab\\img\\b_mech_inf_wheeled.paa"]),
+      overlay_icon_path: ""
+    }, "viewer");
+    const root = icon.options.html as HTMLElement;
+    const layer = root.querySelector(".ctab-bft-primary")!;
+    const texture = layer.querySelector("img")!;
+    expect(texture.getAttribute("src")).toMatch(/^\/entity-icon\/viewer\/primary\/ctab-original-vehicle%3A1%3A3\?v=[a-f0-9]{8}$/);
+    expect(layer.classList.contains("ctab-bft-layer-ready")).toBe(false);
+    texture.dispatchEvent(new Event("load"));
+    expect(layer.classList.contains("ctab-bft-layer-ready")).toBe(true);
+    expect(root.querySelector(".ctab-bft-ai-badge")?.textContent).toBe("AI");
+    expect(root.querySelector(".ctab-bft-overlay")).toBeNull();
+  });
+
   it("classifies groups and vehicles above individual squad members", () => {
     const member = {
       id: "ctab-original-unit:1:8",

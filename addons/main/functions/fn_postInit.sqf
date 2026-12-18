@@ -54,6 +54,7 @@ missionNamespace setVariable ["CTabWeb_pauseMenuHandler", _pauseMenuHandler];
         };
     } forEach getLoadedModsInfo;
     missionNamespace setVariable ["CTabWeb_loadedModLookup", _loadedModLookup];
+    missionNamespace setVariable ["CTabWeb_ctabIconPaths", createHashMap];
 
     private _ctabEdition = call CTabWeb_fnc_detectCtabEdition;
     missionNamespace setVariable ["CTabWeb_ctabEdition", _ctabEdition];

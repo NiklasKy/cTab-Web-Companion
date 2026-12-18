@@ -59,7 +59,7 @@ export function connectTacticalStream(token: string, handlers: StreamHandlers): 
     armTimeout(CONNECT_TIMEOUT_MS);
     socket.addEventListener("open", () => {
       if (active !== socket) return;
-      socket.send(JSON.stringify({ type: "authenticate", token }));
+      if (token !== "viewer") socket.send(JSON.stringify({ type: "authenticate", token }));
     });
     socket.addEventListener("message", (event: MessageEvent<unknown>) => {
       if (active !== socket) return;
