@@ -33,7 +33,6 @@ export function connectTacticalStream(token: string, handlers: StreamHandlers): 
   };
   const connect = (): void => {
     if (stopped) return;
-    handlers.onStatus("Connecting", "waiting");
     let socket: WebSocket;
     try {
       const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
@@ -61,7 +60,6 @@ export function connectTacticalStream(token: string, handlers: StreamHandlers): 
     socket.addEventListener("open", () => {
       if (active !== socket) return;
       socket.send(JSON.stringify({ type: "authenticate", token }));
-      handlers.onStatus("Authenticating", "waiting");
     });
     socket.addEventListener("message", (event: MessageEvent<unknown>) => {
       if (active !== socket) return;
@@ -87,7 +85,7 @@ export function connectTacticalStream(token: string, handlers: StreamHandlers): 
       attempts = 0;
       armTimeout(IDLE_TIMEOUT_MS);
       handlers.onEnvelope(envelope, firstSnapshot);
-      handlers.onStatus("Live · localhost", "connected");
+      if (firstSnapshot) handlers.onStatus("Connected", "connected");
     });
     socket.addEventListener("close", (event: CloseEvent) => {
       disconnect(event.code !== 1008, "Session expired - reopen cWEB from Arma");

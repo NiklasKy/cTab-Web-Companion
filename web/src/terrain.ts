@@ -81,3 +81,17 @@ function isPositiveInteger(value: unknown): value is number {
 function isBoundedInteger(value: unknown, minimum: number, maximum: number): value is number {
   return Number.isInteger(value) && isFiniteNumber(value) && value >= minimum && value <= maximum;
 }
+
+export type MapLayer = Pick<TerrainMetadata, "world_name" | "size_in_meters" | "min_zoom" | "max_zoom"
+  | "default_zoom" | "tile_size" | "factor_x" | "factor_y">;
+
+export function parseLocalMetadata(value: unknown): MapLayer | null {
+  if (!isRecord(value) || !isText(value.world_name) || !isPositiveFinite(value.size_in_meters)
+    || !isBoundedInteger(value.max_zoom, 0, 10)) return null;
+  const factor = 256 / value.size_in_meters;
+  return {
+    world_name: value.world_name, size_in_meters: value.size_in_meters,
+    min_zoom: 0, max_zoom: value.max_zoom, default_zoom: Math.max(0, value.max_zoom - 2),
+    tile_size: 256, factor_x: factor, factor_y: factor
+  };
+}

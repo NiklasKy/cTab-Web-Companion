@@ -1,12 +1,11 @@
 import L from "leaflet";
-import {
-  buildVisibleGridPositions,
-  formatGridCoordinate,
-  gridScaleForZoom
-} from "./grid";
+import { BftDisplay, type Selection } from "./bft-display";
+import { entityDisplayCategory, markerCategory, type DisplayMode } from "./bft-layout";
+export { entityDisplayCategory } from "./bft-layout";
+import { gridLines, terrainAxes } from "./grid";
 import { markerBrushFillOpacity, resolveMarkerColor } from "./marker-style";
 import type { SessionSnapshot, TacticalEntity, TacticalMarker } from "./protocol";
-import { parseTerrainMetadata, type TerrainMetadata } from "./terrain";
+import { parseLocalMetadata, parseTerrainMetadata, type MapLayer } from "./terrain";
 
 export type TerrainStatus =
   | { kind: "loading"; message: string }
@@ -23,9 +22,11 @@ export class TacticalMap {
   #map: L.Map;
   #baseLayer = L.layerGroup();
   #gridLayer = L.layerGroup();
+  readonly #display: BftDisplay;
+  #ownPosition = L.layerGroup();
   #entities = L.layerGroup();
   #markers = L.layerGroup();
-  #entityLayers = new Map<string, L.CircleMarker | L.Marker>();
+  #entityLayers = new Map<string, L.Marker>();
   #entityDirectionElements = new Map<string, HTMLElement>();
   #entityVisualSignatures = new Map<string, string>();
   #markerLayers = new Map<string, L.Layer>();
@@ -45,8 +46,10 @@ export class TacticalMap {
     element: HTMLElement,
     sessionToken: string,
     onTerrainStatus: (status: TerrainStatus) => void,
-    onFollowPlayerChanged: (following: boolean) => void = () => undefined
+    onFollowPlayerChanged: (following: boolean) => void = () => undefined,
+    onSelect: (selection: Selection | null) => void = () => undefined
   ) {
+    this.#display = new BftDisplay(() => this.#scheduleLabelCollisionResolution(), onSelect);
     this.#element = element;
     this.#sessionToken = sessionToken;
     this.#onTerrainStatus = onTerrainStatus;
@@ -76,6 +79,7 @@ export class TacticalMap {
       : snapshot.capabilities.own_position ? "gps" : "locked";
     const terrainKey = `${snapshot.terrain.world_name}:${snapshot.terrain.world_size}:${accessMode}`;
     if (terrainKey !== this.#terrainKey) {
+      this.clearSelection();
       this.#terrainKey = terrainKey;
       const generation = ++this.#renderGeneration;
       if (!snapshot.capabilities.map) {
@@ -90,19 +94,25 @@ export class TacticalMap {
       }
       this.#renderFallback(snapshot, true);
       this.#onTerrainStatus({ kind: "loading", message: "Loading terrain map" });
-      this.#loadTerrain(snapshot, generation).catch(() => {
-        if (generation === this.#renderGeneration) {
-          this.#renderFallback(this.#lastSnapshot ?? snapshot, false);
-          this.#onTerrainStatus({
-            kind: "fallback",
-            message: "Terrain map unavailable - grid fallback active"
-          });
-        }
-      });
+      void this.#loadTerrain(snapshot, generation, false);
       return;
     }
     this.updateEntities(snapshot);
     this.updateMarkers(snapshot);
+  }
+
+  #showGridFallback(snapshot: SessionSnapshot, generation: number): void {
+    if (generation !== this.#renderGeneration) return;
+    this.#renderFallback(this.#lastSnapshot ?? snapshot, false);
+    this.#onTerrainStatus({ kind: "fallback", message: "No compatible terrain found - coordinate grid only" });
+  }
+
+  #removeEntity(id: string, layer: L.Marker): void {
+    this.#ownPosition.removeLayer(layer);
+    this.#entities.removeLayer(layer);
+    this.#entityLayers.delete(id);
+    this.#entityDirectionElements.delete(id);
+    this.#entityVisualSignatures.delete(id);
   }
 
   public updatePositions(snapshot: SessionSnapshot): void {
@@ -110,9 +120,7 @@ export class TacticalMap {
     const currentIds = new Set(snapshot.entities.map((entity) => entity.id));
     for (const [id, layer] of this.#entityLayers) {
       if (!currentIds.has(id)) {
-        this.#entities.removeLayer(layer);
-        this.#entityLayers.delete(id);
-        this.#entityDirectionElements.delete(id);
+        this.#removeEntity(id, layer);
       }
     }
     for (const entity of snapshot.entities) {
@@ -136,10 +144,7 @@ export class TacticalMap {
     const currentIds = new Set(snapshot.entities.map((entity) => entity.id));
     for (const [id, layer] of this.#entityLayers) {
       if (!currentIds.has(id)) {
-        this.#entities.removeLayer(layer);
-        this.#entityLayers.delete(id);
-        this.#entityDirectionElements.delete(id);
-        this.#entityVisualSignatures.delete(id);
+        this.#removeEntity(id, layer);
       }
     }
     for (const entity of snapshot.entities) {
@@ -147,9 +152,7 @@ export class TacticalMap {
       const existing = this.#entityLayers.get(entity.id);
       if (existing === undefined || this.#entityVisualSignatures.get(entity.id) !== signature) {
         if (existing !== undefined) {
-          this.#entities.removeLayer(existing);
-          this.#entityLayers.delete(entity.id);
-          this.#entityDirectionElements.delete(entity.id);
+          this.#removeEntity(entity.id, existing);
         }
         this.#renderEntity(entity);
       } else {
@@ -166,9 +169,11 @@ export class TacticalMap {
 
   public updateMarkers(snapshot: SessionSnapshot): void {
     this.#lastSnapshot = snapshot;
+    let changed = false;
     const currentIds = new Set(snapshot.markers.map((marker) => marker.id));
     for (const [id, layer] of this.#markerLayers) {
       if (!currentIds.has(id)) {
+        changed = true;
         this.#markers.removeLayer(layer);
         this.#markerLayers.delete(id);
         this.#markerVisualSignatures.delete(id);
@@ -182,10 +187,33 @@ export class TacticalMap {
           this.#markers.removeLayer(existing);
           this.#markerLayers.delete(marker.id);
         }
+        changed = true;
         this.#renderMarker(marker);
       }
     }
+    if (changed) this.#orderMarkers(snapshot.markers);
     this.#scheduleLabelCollisionResolution();
+  }
+
+  public setMode(mode: DisplayMode): void {
+    this.#display.mode = mode;
+    this.#scheduleLabelCollisionResolution();
+  }
+
+  public locateUnit(id: string): void {
+    const layer = this.#entityLayers.get(id);
+    if (!layer || !this.#map.hasLayer(layer)) return;
+    this.#setFollowingPlayer(false);
+    this.#display.select("unit:" + id);
+    this.#map.panTo(layer.getLatLng(), { animate: false });
+  }
+
+  public clearSelection(): void {
+    this.#display.select(null);
+  }
+
+  public nextContact(): void {
+    this.#display.next();
   }
 
   public focusPlayer(): void {
@@ -221,6 +249,7 @@ export class TacticalMap {
 
   public invalidateSize(): void {
     this.#map.invalidateSize({ animate: false });
+    this.#scheduleLabelCollisionResolution();
   }
 
   public setLayerVisible(layer: TacticalLayer, visible: boolean): void {
@@ -231,6 +260,7 @@ export class TacticalMap {
     if (visible) {
       if (!this.#map.hasLayer(target)) {
         target.addTo(this.#map);
+        if (layer === "markers" && this.#lastSnapshot) this.#orderMarkers(this.#lastSnapshot.markers);
       }
     } else if (this.#map.hasLayer(target)) {
       this.#map.removeLayer(target);
@@ -247,46 +277,55 @@ export class TacticalMap {
     this.#element.classList.toggle("map-muted", muted);
   }
 
-  async #loadTerrain(snapshot: SessionSnapshot, generation: number): Promise<void> {
-    const worldName = encodeURIComponent(snapshot.terrain.world_name);
+  async #loadTerrain(snapshot: SessionSnapshot, generation: number, local: boolean, keepView = false): Promise<void> {
+    if (generation !== this.#renderGeneration) return;
     const token = encodeURIComponent(this.#sessionToken);
-    const response = await fetch(`/terrain/${token}/${worldName}/metadata`, {
-      credentials: "same-origin",
-      redirect: "error",
-      cache: "no-store"
-    });
-    if (!response.ok) {
-      throw new Error("terrain metadata request failed");
+    const worldName = encodeURIComponent(snapshot.terrain.world_name);
+    const root = `/terrain/${token}/${worldName}` + (local ? "/local" : "");
+    const fallback = (preserve: boolean): void => {
+      if (generation !== this.#renderGeneration) return;
+      if (local) this.#showGridFallback(snapshot, generation);
+      else {
+        this.#onTerrainStatus({ kind: "loading", message: "Looking for local Arma terrain" });
+        void this.#loadTerrain(snapshot, generation, true, preserve);
+      }
+    };
+    try {
+      const response = await fetch(root + "/metadata", {
+        credentials: "same-origin", redirect: "error", cache: "no-store"
+      });
+      if (!response.ok || response.headers.get("content-type")?.split(";", 1)[0]?.trim() !== "application/json") {
+        throw new Error("Terrain metadata unavailable");
+      }
+      const raw: unknown = await response.json();
+      const catalog = local ? null : parseTerrainMetadata(raw);
+      const metadata = local ? parseLocalMetadata(raw) : catalog;
+      if (generation !== this.#renderGeneration) return;
+      if (!metadata || metadata.world_name.toLowerCase() !== snapshot.terrain.world_name.toLowerCase()
+        || Math.abs(metadata.size_in_meters - snapshot.terrain.world_size) > 0.01) {
+        throw new Error("Terrain metadata rejected");
+      }
+      this.#renderTiles(this.#lastSnapshot ?? snapshot, metadata, root, keepView, () => fallback(true));
+      this.#onTerrainStatus(catalog ? {
+        kind: "ready", message: catalog.display_name + " - map cached locally on demand", attribution: catalog.attribution
+      } : {
+        kind: "ready", message: snapshot.terrain.display_name + " - local satellite", attribution: "Arma 3 installation"
+      });
+    } catch {
+      fallback(keepView);
     }
-    const contentType = response.headers.get("content-type")?.split(";", 1)[0]?.trim();
-    if (contentType !== "application/json") {
-      throw new Error("terrain metadata content type rejected");
-    }
-    const raw: unknown = await response.json();
-    const metadata = parseTerrainMetadata(raw);
-    if (metadata === null
-      || metadata.world_name.toLowerCase() !== snapshot.terrain.world_name.toLowerCase()
-      || Math.abs(metadata.size_in_meters - snapshot.terrain.world_size) > 0.01
-      || generation !== this.#renderGeneration) {
-      throw new Error("terrain metadata rejected");
-    }
-    this.#renderCatalogTerrain(this.#lastSnapshot ?? snapshot, metadata);
-    this.#onTerrainStatus({
-      kind: "ready",
-      message: `${metadata.display_name} - map cached locally on demand`,
-      attribution: metadata.attribution
-    });
   }
 
-  #renderCatalogTerrain(snapshot: SessionSnapshot, metadata: TerrainMetadata): void {
+  #renderTiles(snapshot: SessionSnapshot, metadata: MapLayer, root: string, keepView: boolean, onFailure: () => void): void {
+    const center = keepView ? this.#map.getCenter() : null;
+    const scale = keepView ? this.#pixelsPerMetre() : 0;
     const displayMaxZoom = catalogDisplayMaxZoom(metadata.max_zoom);
     this.#replaceMap(createTerrainCrs(metadata), metadata.min_zoom, displayMaxZoom);
     const size = metadata.size_in_meters;
     const bounds = L.latLngBounds([0, 0], [size, size]);
-    this.#map.setMaxBounds(bounds.pad(0.08));
-    const token = encodeURIComponent(this.#sessionToken);
-    const worldName = encodeURIComponent(snapshot.terrain.world_name);
-    L.tileLayer(`/terrain/${token}/${worldName}/{z}/{x}/{y}`, {
+    this.#boundTerrain(bounds);
+    const map = this.#map;
+    const layer = L.tileLayer(root + "/{z}/{x}/{y}", {
       bounds,
       minZoom: metadata.min_zoom,
       maxZoom: displayMaxZoom,
@@ -295,11 +334,36 @@ export class TacticalMap {
       tileSize: metadata.tile_size,
       noWrap: true,
       keepBuffer: 2,
-      updateWhenIdle: true,
-      errorTileUrl: emptyTileDataUrl()
-    }).addTo(this.#baseLayer);
+      updateWhenIdle: true
+    });
+    let failed = false;
+    let errors = 0;
+    layer.on("loading", () => { errors = 0; });
+    layer.on("tileerror", ({ tile }) => {
+      // Leaflet ignores completion for its empty GIF, so hide a failed tile in place.
+      tile.style.visibility = "hidden";
+      errors++;
+    });
+    layer.on("load", () => {
+      // A single missing tile must not replace a usable Atlas layer.
+      if (failed || !errors || this.#map !== map) return;
+      const visible = map.getContainer().querySelectorAll<HTMLImageElement>(".leaflet-tile-loaded");
+      const viewport = map.getContainer().getBoundingClientRect();
+      if (Array.from(visible).some(tile => {
+        const rect = tile.getBoundingClientRect();
+        return tile.naturalWidth > 1 && rect.right > viewport.left && rect.left < viewport.right
+          && rect.bottom > viewport.top && rect.top < viewport.bottom;
+      })) return;
+      failed = true;
+      queueMicrotask(onFailure);
+    });
+    layer.addTo(this.#baseLayer);
     this.#renderOverlays(snapshot);
-    this.#focusInitialView(snapshot, Math.min(metadata.max_zoom, metadata.default_zoom + 1));
+    if (center) {
+      map.setView(center, Math.round(Math.log2(scale / metadata.factor_x)), { animate: false });
+    } else {
+      this.#focusInitialView(snapshot, Math.min(metadata.max_zoom, metadata.default_zoom + 1));
+    }
     this.#attachDynamicGrid(size);
   }
 
@@ -307,7 +371,7 @@ export class TacticalMap {
     this.#replaceMap(L.CRS.Simple, -5, 4);
     const size = snapshot.terrain.world_size;
     const bounds = L.latLngBounds([0, 0], [size, size]);
-    this.#map.setMaxBounds(bounds.pad(0.12));
+    this.#boundTerrain(bounds);
     L.rectangle(bounds, {
       color: "#71877b",
       fillColor: "#17231f",
@@ -329,7 +393,7 @@ export class TacticalMap {
     this.#replaceMap(L.CRS.Simple, -5, 4);
     const size = snapshot.terrain.world_size;
     const bounds = L.latLngBounds([0, 0], [size, size]);
-    this.#map.setMaxBounds(bounds.pad(0.12));
+    this.#boundTerrain(bounds);
     L.rectangle(bounds, {
       color: "#25322d",
       fillColor: "#0d1512",
@@ -349,6 +413,7 @@ export class TacticalMap {
     this.#map.remove();
     this.#baseLayer = L.layerGroup();
     this.#gridLayer = L.layerGroup();
+    this.#ownPosition = L.layerGroup();
     this.#entities = L.layerGroup();
     this.#markers = L.layerGroup();
     this.#entityLayers.clear();
@@ -368,7 +433,11 @@ export class TacticalMap {
       minZoom,
       maxZoom
     });
+    map.createPane("mapSymbols").style.zIndex = "580";
+    map.createPane("ownPosition").style.zIndex = "670";
     this.#baseLayer.addTo(map);
+    this.#ownPosition.addTo(map);
+    map.on("click", () => this.clearSelection());
     if (this.#layerVisibility.grid) this.#gridLayer.addTo(map);
     if (this.#layerVisibility.entities) this.#entities.addTo(map);
     if (this.#layerVisibility.markers) this.#markers.addTo(map);
@@ -397,7 +466,27 @@ export class TacticalMap {
     this.#map.panTo([player.position.y, player.position.x], { animate: false });
   }
 
+  #boundTerrain(bounds: L.LatLngBounds): void {
+    // Leaflet constrains the entire viewport. Pad by half the visible world
+    // extent so any valid position can be centered even at Fit terrain zoom.
+    const map = this.#map;
+    const update = (): void => {
+      const half = map.getSize().divideBy(2);
+      const zoom = map.getZoom();
+      const sw = map.project(bounds.getSouthWest(), zoom).add([-half.x, half.y]);
+      const ne = map.project(bounds.getNorthEast(), zoom).add([half.x, -half.y]);
+      map.setMaxBounds(L.latLngBounds(map.unproject(sw, zoom), map.unproject(ne, zoom)));
+      if (this.#lastSnapshot) this.#followPlayerInSnapshot(this.#lastSnapshot);
+    };
+    map.on("zoomend resize", update);
+  }
+
+  #pixelsPerMetre(): number {
+    return this.#map.project([0, 1]).x - this.#map.project([0, 0]).x;
+  }
+
   #attachDynamicGrid(size: number): void {
+    L.control.scale({ imperial: false, position: "bottomright", maxWidth: 80 }).addTo(this.#map);
     const redraw = (): void => this.#renderGrid(size);
     this.#map.on("moveend zoomend", redraw);
     redraw();
@@ -409,26 +498,18 @@ export class TacticalMap {
     if (!bounds.isValid()) {
       return;
     }
-    const scale = gridScaleForZoom(this.#map.getZoom());
+    const [ex, ny] = terrainAxes(this.#lastSnapshot?.terrain.grid, size, this.#pixelsPerMetre());
     const west = Math.max(0, bounds.getWest());
     const east = Math.min(size, bounds.getEast());
     const south = Math.max(0, bounds.getSouth());
     const north = Math.min(size, bounds.getNorth());
-    const eastings = buildVisibleGridPositions(west, east, size, scale.spacing);
-    const northings = buildVisibleGridPositions(south, north, size, scale.spacing);
-    const majorDistance = scale.spacing * scale.majorEvery;
-
-    for (const position of eastings) {
-      this.#addGridLine([[south, position], [north, position]], position % majorDistance === 0);
-      if (position > 0 && position < size) {
-        this.#addGridLabel([north, position], formatGridCoordinate(position, scale), "grid-label-easting");
-      }
+    for (const { position, label, major } of gridLines(ex, west, east, size)) {
+      this.#addGridLine([[south, position], [north, position]], major);
+      if (position > 0 && position < size) this.#addGridLabel([north, position], label, "grid-label-easting");
     }
-    for (const position of northings) {
-      this.#addGridLine([[position, west], [position, east]], position % majorDistance === 0);
-      if (position > 0 && position < size) {
-        this.#addGridLabel([position, west], formatGridCoordinate(position, scale), "grid-label-northing");
-      }
+    for (const { position, label, major } of gridLines(ny, south, north, size)) {
+      this.#addGridLine([[position, west], [position, east]], major);
+      if (position > 0 && position < size) this.#addGridLabel([position, west], label, "grid-label-northing");
     }
   }
 
@@ -462,6 +543,7 @@ export class TacticalMap {
   }
 
   #renderOverlays(snapshot: SessionSnapshot): void {
+    this.#ownPosition.clearLayers();
     this.#entities.clearLayers();
     this.#markers.clearLayers();
     this.#entityLayers.clear();
@@ -475,21 +557,23 @@ export class TacticalMap {
     for (const marker of snapshot.markers) {
       this.#renderMarker(marker);
     }
+    this.#orderMarkers(snapshot.markers);
     this.#scheduleLabelCollisionResolution();
   }
 
   #renderEntity(entity: TacticalEntity): void {
-    let layer: L.CircleMarker | L.Marker;
+    let layer: L.Marker;
     if (entity.kind === "player") {
       const icon = createOwnPositionIcon(entity.direction);
       layer = L.marker([entity.position.y, entity.position.x], {
         icon,
         interactive: false,
         keyboard: false,
-        zIndexOffset: 1_200
-      }).addTo(this.#entities);
+        pane: "ownPosition"
+      }).addTo(this.#ownPosition);
       const root = icon.options.html;
       if (root instanceof HTMLElement) {
+        this.#display.attachButton(root, "unit:" + entity.id, "You");
         const directionElement = root.querySelector<HTMLElement>(".own-position-heading");
         if (directionElement !== null) {
           this.#entityDirectionElements.set(entity.id, directionElement);
@@ -506,6 +590,7 @@ export class TacticalMap {
       }).addTo(this.#entities);
       const root = icon.options.html;
       if (root instanceof HTMLElement) {
+        this.#display.attachButton(root, "unit:" + entity.id, entity.label);
         const directionElement = root.querySelector<HTMLElement>(".ctab-bft-primary");
         if (directionElement !== null) {
           this.#entityDirectionElements.set(entity.id, directionElement);
@@ -535,14 +620,14 @@ export class TacticalMap {
       layer = L.polyline(marker.polyline.map((point): L.LatLngTuple => [point.y, point.x]), pathOptions);
     } else if (marker.kind === "icon") {
       const icon = createArmaMarkerIcon(marker, this.#sessionToken, color);
-      // Metis draws several markers at one position. A frame refreshed on its
-      // own must stay behind the existing black modifiers and character layers.
-      const isMetisFrame = /^mts_(?:blu|red|neu|unk)(?:dash)?_(?:vanilla_)?frameshape$/i.test(marker.marker_type);
+      const root = icon.options.html;
+      const category = markerCategory(marker);
+      if (root instanceof HTMLElement && marker.alpha > 0 && marker.size.x && marker.size.y
+        && (category !== "metis" || marker.label)) {
+        this.#display.attachButton(root, "marker:" + marker.id, marker.label || marker.marker_type || "Marker");
+      }
       layer = L.marker([marker.position.y, marker.position.x], {
-        icon,
-        interactive: false,
-        keyboard: false,
-        zIndexOffset: marker.marker_type.startsWith("ctab_user_") ? 700 : isMetisFrame ? 590 : 600
+        icon, interactive: false, keyboard: false, pane: "mapSymbols"
       });
     } else {
       layer = L.circleMarker([marker.position.y, marker.position.x], {
@@ -554,19 +639,30 @@ export class TacticalMap {
     layer.addTo(this.#markers);
     this.#markerLayers.set(marker.id, layer);
     this.#markerVisualSignatures.set(marker.id, markerVisualSignature(marker));
-    if (marker.label.length > 0) {
+    if (marker.label.length > 0 && marker.alpha > 0 && (marker.kind !== "icon" || (marker.size.x && marker.size.y))) {
       const label = document.createElement("span");
       label.textContent = marker.label;
-      const priority = markerLabelPriority(marker);
-      label.dataset.tacticalLabelPriority = String(priority);
       label.dataset.tacticalLabelKey = marker.id;
+      if (marker.kind !== "icon") {
+        this.#display.attachButton(label, "marker:" + marker.id, marker.label);
+      }
       layer.bindTooltip(label, {
         permanent: true,
-        direction: "right",
-        offset: [marker.kind === "icon" ? Math.max(10, markerPixelSize(marker.size.x, marker.icon_size) / 2) : 10, 0],
-        className: "arma-marker-label"
+        direction: "center",
+        className: "arma-marker-label" + (markerCategory(marker) === "ctab" ? " ctab-user-label" : "")
       });
     }
+  }
+
+  #orderMarkers(markers: TacticalMarker[]): void {
+    // Leaflet adds Y to icon offsets. A separate pane and spaced ranks keep
+    // Arma's signed priorities local to its graphics, including after edits.
+    const order = [...markers].sort(compareMarkerOrder);
+    order.forEach((marker, index) => {
+      const layer = this.#markerLayers.get(marker.id);
+      if (layer instanceof L.Marker) layer.setZIndexOffset(index * 4096);
+      if (layer instanceof L.Path && this.#map.hasLayer(layer)) layer.bringToFront();
+    });
   }
 
   #scheduleLabelCollisionResolution(): void {
@@ -575,95 +671,26 @@ export class TacticalMap {
     }
     this.#labelCollisionFrame = window.requestAnimationFrame(() => {
       this.#labelCollisionFrame = null;
-      resolveTacticalLabelCollisions(
-        this.#element,
-        labelCollisionThresholdForZoom(this.#map.getZoom())
-      );
+      if (this.#lastSnapshot && this.#map.getZoom() !== undefined) {
+        this.#display.render(this.#map, this.#lastSnapshot, this.#entityLayers, this.#markerLayers);
+      }
     });
   }
 }
-
-type EntityDisplayCategory = "group" | "vehicle" | "member";
 
 function findPlayer(snapshot: SessionSnapshot): TacticalEntity | undefined {
   return snapshot.entities.find((entity) => entity.kind === "player");
 }
 
-export function entityDisplayCategory(entity: TacticalEntity): EntityDisplayCategory {
-  if (entity.kind === "bft_vehicle") {
-    return "vehicle";
-  }
-  return entity.id.includes("-group:") ? "group" : "member";
+function markerBand(marker: TacticalMarker): number {
+  if (marker.marker_type.startsWith("ctab_user_")) return 2;
+  // A Metis frame can be replaced independently of its modifiers.
+  return /^mts_(?:blu|red|neu|unk)(?:dash)?_(?:vanilla_)?frameshape$/i.test(marker.marker_type) ? 0 : 1;
 }
 
-export function markerLabelPriority(marker: TacticalMarker): number {
-  if (marker.marker_type.startsWith("ctab_user_")) {
-    return 300;
-  }
-  return marker.kind === "icon" ? 200 : 150;
-}
-
-export function labelCollisionThresholdForZoom(zoom: number): number {
-  if (zoom <= 2) {
-    return 0.62;
-  }
-  if (zoom <= 4) {
-    return 0.42;
-  }
-  return 0.18;
-}
-
-export function resolveTacticalLabelCollisions(
-  root: HTMLElement,
-  overlapThreshold = 0.18
-): void {
-  const safeThreshold = Number.isFinite(overlapThreshold)
-    ? Math.min(1, Math.max(0, overlapThreshold))
-    : 0.18;
-  const sources = Array.from(root.querySelectorAll<HTMLElement>("[data-tactical-label-priority]"));
-  const candidates = sources.map((source) => {
-    const visual = source.closest<HTMLElement>(".leaflet-tooltip") ?? source;
-    visual.classList.remove("tactical-label-collision-hidden");
-    return {
-      visual,
-      priority: Number(source.dataset.tacticalLabelPriority ?? 0),
-      key: source.dataset.tacticalLabelKey ?? ""
-    };
-  });
-  candidates.sort((left, right) => right.priority - left.priority || left.key.localeCompare(right.key));
-
-  // Read geometry together, before applying visibility changes, to avoid repeated style/layout work.
-  const measured = candidates.map((candidate) => ({ ...candidate, bounds: candidate.visual.getBoundingClientRect() }));
-  const viewport = root.getBoundingClientRect();
-  const occupied: DOMRect[] = [];
-  const hidden: HTMLElement[] = [];
-  for (const candidate of measured) {
-    const bounds = candidate.bounds;
-    if (bounds.width <= 0 || bounds.height <= 0) {
-      continue;
-    }
-    if (viewport.width > 0 && viewport.height > 0
-      && (bounds.right < viewport.left || bounds.left > viewport.right
-        || bounds.bottom < viewport.top || bounds.top > viewport.bottom)) continue;
-    const overlaps = occupied.some((other) => labelsConflict(bounds, other, safeThreshold));
-    if (overlaps) {
-      hidden.push(candidate.visual);
-    } else {
-      occupied.push(bounds);
-    }
-  }
-  for (const visual of hidden) visual.classList.add("tactical-label-collision-hidden");
-}
-
-function labelsConflict(left: DOMRect, right: DOMRect, overlapThreshold: number): boolean {
-  const overlapWidth = Math.max(0, Math.min(left.right, right.right) - Math.max(left.left, right.left));
-  const overlapHeight = Math.max(0, Math.min(left.bottom, right.bottom) - Math.max(left.top, right.top));
-  if (overlapWidth === 0 || overlapHeight === 0) {
-    return false;
-  }
-  const overlapArea = overlapWidth * overlapHeight;
-  const smallerArea = Math.min(left.width * left.height, right.width * right.height);
-  return smallerArea > 0 && overlapArea / smallerArea >= overlapThreshold;
+export function compareMarkerOrder(a: TacticalMarker, b: TacticalMarker): number {
+  return markerBand(a) - markerBand(b) || (a.draw_priority ?? 0) - (b.draw_priority ?? 0)
+    || a.id.localeCompare(b.id);
 }
 
 export function createCtabEntityIcon(entity: TacticalEntity, sessionToken: string): L.DivIcon {
@@ -694,16 +721,13 @@ export function createCtabEntityIcon(entity: TacticalEntity, sessionToken: strin
   const label = document.createElement("span");
   label.className = "ctab-bft-label";
   label.textContent = entity.label;
-  label.dataset.tacticalLabelPriority = String(
-    category === "group" ? 400 : category === "vehicle" ? 350 : 100
-  );
   label.dataset.tacticalLabelKey = entity.id;
   root.append(label);
 
   return L.divIcon({
     html: root,
     className: "ctab-bft-marker-host",
-    iconSize: [240, 48],
+    iconSize: [48, 48],
     iconAnchor: [24, 24]
   });
 }
@@ -768,12 +792,14 @@ function iconPathVersion(iconPath: string): string {
 }
 
 export function createOwnPositionIcon(direction: number): L.DivIcon {
-  void direction;
   const root = document.createElement("span");
   root.className = "own-position-marker";
-  root.setAttribute("aria-hidden", "true");
   const core = document.createElement("span");
   core.className = "own-position-core";
+  const heading = document.createElement("span");
+  heading.className = "own-position-heading";
+  setOwnPositionDirection(heading, direction);
+  core.append(heading);
   root.append(core);
 
   return L.divIcon({
@@ -939,7 +965,7 @@ function normalizeDirection(direction: number): number {
   return ((direction % 360) + 360) % 360;
 }
 
-export function createTerrainCrs(metadata: TerrainMetadata): L.CRS {
+export function createTerrainCrs(metadata: MapLayer): L.CRS {
   const factorX = metadata.factor_x;
   const factorY = metadata.factor_y;
   const crs = Object.create(L.CRS.Simple) as L.CRS & { transformation: L.Transformation };
@@ -956,10 +982,6 @@ export function createTerrainCrs(metadata: TerrainMetadata): L.CRS {
 
 export function catalogDisplayMaxZoom(nativeMaxZoom: number): number {
   return Math.min(24, nativeMaxZoom + 3);
-}
-
-function emptyTileDataUrl(): string {
-  return "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=";
 }
 
 function entityVisualSignature(entity: TacticalEntity): string {

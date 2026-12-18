@@ -41,7 +41,7 @@ pub struct SessionSnapshot {
     pub ctab_edition: CtabEdition,
     #[serde(default)]
     pub capabilities: TacticalCapabilities,
-    pub terrain: TerrainInfo,
+    pub terrain: Box<TerrainInfo>,
     pub entities: Vec<TacticalEntity>,
     pub markers: Vec<TacticalMarker>,
     /// Total inventory of a split snapshot. Publish it only after both counts arrive.
@@ -82,6 +82,36 @@ pub struct TerrainInfo {
     pub world_name: String,
     pub display_name: String,
     pub world_size: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_source: Option<LocalSource>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid: Option<TerrainGrid>,
+}
+
+/// Virtual game asset and its loaded provider, used only inside the companion.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LocalSource {
+    pub wrp: String,
+    pub mod_directory: String,
+    pub workshop_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TerrainGrid {
+    pub offset_x: f64,
+    pub offset_y: f64,
+    pub levels: Vec<GridLevel>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GridLevel {
+    pub step_x: f64,
+    pub step_y: f64,
+    pub format_x: String,
+    pub format_y: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -142,6 +172,9 @@ pub struct TacticalMarker {
     /// Configured CfgMarkers canvas size, before the per-marker scale multiplier.
     #[serde(default = "default_icon_size")]
     pub icon_size: f64,
+    /// Arma's local drawing order. Older exporters and cTab points use zero.
+    #[serde(default)]
+    pub draw_priority: f64,
     pub overlay_icon_path: String,
     pub brush: String,
     pub size: Point2,
@@ -274,6 +307,26 @@ impl SessionSnapshot {
         if !self.terrain.world_size.is_finite() || self.terrain.world_size <= 0.0 {
             return Err(ValidationError::InvalidNumber);
         }
+        if let Some(source) = &self.terrain.local_source
+            && (!valid_text(&source.wrp, MAX_TEXT_BYTES)
+                || !valid_optional_text(&source.mod_directory, MAX_TEXT_BYTES)
+                || !valid_text(&source.workshop_id, 20))
+        {
+            return Err(ValidationError::InvalidText);
+        }
+        if let Some(grid) = &self.terrain.grid
+            && (!grid.offset_x.is_finite()
+                || !grid.offset_y.is_finite()
+                || grid.levels.len() > 12
+                || grid.levels.iter().any(|level| {
+                    !level.step_x.is_finite()
+                        || !level.step_y.is_finite()
+                        || !valid_optional_text(&level.format_x, 32)
+                        || !valid_optional_text(&level.format_y, 32)
+                }))
+        {
+            return Err(ValidationError::InvalidNumber);
+        }
         if self.entities.len() > MAX_ENTITIES || self.markers.len() > MAX_MARKERS {
             return Err(ValidationError::TooManyItems);
         }
@@ -336,6 +389,7 @@ impl TacticalMarker {
         }
         validate_pose(self.position, self.direction)?;
         if !self.alpha.is_finite()
+            || !self.draw_priority.is_finite()
             || !self.icon_size.is_finite()
             || self.icon_size <= 0.0
             || self.icon_size > 1024.0
@@ -434,11 +488,13 @@ pub fn synthetic_snapshot() -> Envelope {
                 own_position: true,
                 bft: true,
             },
-            terrain: TerrainInfo {
+            terrain: Box::new(TerrainInfo {
                 world_name: "Synthetic_Altis".to_owned(),
                 display_name: "Synthetic Altis Grid".to_owned(),
                 world_size: 30_720.0,
-            },
+                local_source: None,
+                grid: None,
+            }),
             entities: vec![
                 TacticalEntity {
                     id: "player-local".to_owned(),
@@ -484,6 +540,7 @@ pub fn synthetic_snapshot() -> Envelope {
                 alpha: 1.0,
                 marker_type: "mil_objective".to_owned(),
                 icon_size: default_icon_size(),
+                draw_priority: 0.0,
                 icon_path: r"\A3\ui_f\data\map\markers\military\objective_CA.paa".to_owned(),
                 overlay_icon_path: String::new(),
                 brush: "Solid".to_owned(),
@@ -529,6 +586,26 @@ mod tests {
             snapshot.markers[0].icon_size = invalid;
             assert_eq!(fixture.validate(), Err(ValidationError::InvalidNumber));
         }
+    }
+
+    #[test]
+    fn marker_priority_preserves_fractions_and_defaults_to_zero() {
+        let mut fixture = synthetic_snapshot();
+        let TacticalMessage::SessionSnapshot(snapshot) = &mut fixture.message else {
+            unreachable!()
+        };
+        let marker = &mut snapshot.markers[0];
+        marker.draw_priority = -2.25;
+        let mut value = serde_json::to_value(&*marker).unwrap();
+        assert_eq!(
+            serde_json::from_value::<TacticalMarker>(value.clone()).unwrap(),
+            *marker
+        );
+        value.as_object_mut().unwrap().remove("draw_priority");
+        let legacy = serde_json::from_value::<TacticalMarker>(value).unwrap();
+        assert_eq!(legacy.draw_priority, 0.0);
+        marker.draw_priority = f64::INFINITY;
+        assert_eq!(marker.validate(), Err(ValidationError::InvalidNumber));
     }
 
     #[test]

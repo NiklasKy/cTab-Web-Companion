@@ -1,4 +1,4 @@
-# cTab Web Companion Local Test v45
+# cTab Web Companion Local Test v47
 
 This is an unsigned local development build. It is not a Workshop release and has not been approved by BattlEye.
 
@@ -6,7 +6,7 @@ This is an unsigned local development build. It is not a Workshop release and ha
 
 1. Close Arma 3 and any previous `ctab-web-companion.exe` process.
 2. Keep BattlEye disabled for this local editor smoke test.
-3. In the Arma 3 Launcher, add the complete `@cTab Web Companion Test v45` folder as a local mod. Disable the Workshop copy and older cWEB test builds for this run.
+3. In the Arma 3 Launcher, add the complete `@cTab Web Companion Test v47` folder as a local mod. Disable the Workshop copy and older cWEB test builds for this run.
 4. Confirm the Arma 3 Launcher displays the 512-pixel cWEB logo without a missing-picture warning.
 5. Enable original `cTab` 2.2.2.1, cTab Devastator Edition 2.3.0.0, or the 60th Solar Detachment AuxMod together with this test mod, then start the 64-bit Arma 3 client. Load only one cTab provider at a time.
 
@@ -14,8 +14,8 @@ This is an unsigned local development build. It is not a Workshop release and ha
 
 1. Open the Eden Editor on Altis, place one playable unit, and start the scenario.
 2. Wait up to ten seconds for the browser to open on a random `127.0.0.1` port.
-3. Confirm the page shows the real mission name, Altis, the local player plus locally available cTab BFT contacts, and `Live - localhost`.
-4. Confirm that the local player uses the blue own-position dot with a soft glow. Teleport or move the player; its position should update within approximately 250 milliseconds without refreshing.
+3. Confirm that the map shows the local player and available cTab BFT contacts. Mission and terrain names should appear only in the open **Unit panel**. A healthy session should have no persistent connection badge or map legend.
+4. Confirm that the local player uses the blue heading arrow with a soft glow. Turn, teleport or move the player and verify the heading. Its position should update within approximately 250 milliseconds without refreshing.
 5. Enable player following, zoom in and out with the mouse wheel, and keep moving the player. Following must stay enabled and the map must continue tracking the player. Drag the map or press an arrow key over the map and confirm following turns off.
 6. Create several icon markers with text on the Arma map. Their original Arma symbols should appear in the browser within approximately one second. Black outlines and internal black details must remain black while white icon areas receive the selected marker color.
 7. Set markers to BLUFOR, OPFOR, Independent, Civilian, and Unknown side colors. Confirm that the browser shows blue, red, green, purple, and yellow instead of white.
@@ -28,15 +28,15 @@ This is an unsigned local development build. It is not a Workshop release and ha
 14. Move a BFT contact, change its group, enter or leave a vehicle, respawn it, and delete it. Membership should reconcile within a few seconds and movement should update at approximately 4 Hz.
 15. Change a tracked group's size across the cTab team/squad/section thresholds. The black size dots must update within approximately two seconds without refreshing the page.
 16. Create cTab user markers with a group-size overlay and reported movement direction. Confirm creation, update, deletion, and browser refresh behavior.
-17. Confirm the floating top controls keep the GRP9 logo and application name on the left, equal-width map-control buttons beside them, and the local-link status on the right.
+17. Confirm **Adaptive** starts with the panel closed. Switch to **Squad** for the team strip and **Command** for the group and vehicle list. Check that the view switch keeps the current center, zoom, follow state and tile filter. Select a list entry and verify the map locates the contact, shows its distance and releases following.
 18. Toggle **Unit panel**, **Units**, **Markers**, **Grid**, **BFT names**, and **Muted map** independently. In a narrow window, use the left/right arrows or the ordinary mouse wheel over the toolbar to reach every control, including **Center player** and **Fit terrain**. Test keyboard navigation with Tab, Left/Right, Home, and End. Widen the window and confirm the scroll arrows disappear when everything fits.
-19. Confirm the left **PLAYER UNITS** panel lists friendly groups and tracked vehicles containing a human player, excludes AI-only contacts and individual squad members, and fits each consistently sized tactical symbol without clipping. Its narrow dark custom scrollbar and right content gutter must remain visible while the list scrolls, and system source text must wrap instead of widening the panel. Per-row coordinates and presence dots must not appear.
+19. In **Command**, confirm the left **PLAYER UNITS** panel lists friendly groups and tracked vehicles containing a human player, excludes AI-only contacts and individual squad members, and fits each consistently sized tactical symbol without clipping. Its narrow dark custom scrollbar and right content gutter must remain visible while the list scrolls, and system source text must wrap instead of widening the panel. Per-row coordinates and presence dots must not appear.
 20. Collapse the left panel and confirm the map uses the released space. Reopen it with the floating **Units** control at the bottom-left map edge.
 21. Confirm BFT symbols use bright blue while their names remain readable in compact dark labels over both bright and dark terrain. Disabling **BFT names** must keep the symbols visible.
-22. Confirm **Muted map** darkens and desaturates only the terrain tiles without muting the grid, unit symbols, marker symbols, or labels.
-23. Place several labels at nearly the same position. Symbols must remain visible while substantially overlapping lower-priority labels are suppressed in this order: groups, vehicles, cTab user markers, regular map markers, and individual BFT contacts. Labels that only touch or overlap by a narrow edge must remain visible.
+22. Confirm **Muted map** starts enabled. On a near-white terrain confirm the switch darkens and desaturates only the terrain tiles without muting the grid, unit symbols, marker symbols, or labels.
+23. Place a marker just west of the player. Its label must move clear of the player. Overlap a vehicle with a group, click the count and cycle both records with **Next**. Clear with Escape or a blank map click. Check that a player member takes precedence over an AI group, and verify that an AI-only contact stays identifiable when its name is hidden.
 24. Confirm normal map-marker labels have a visible gap from their symbols.
-25. Confirm the system panel shows the detected cTab edition, terrain, bounded tile-cache usage, and last heartbeat age. Use **Copy diagnostics** and verify the copied text contains no mission name, unit names, marker text, coordinates, or session token.
+25. Confirm the system panel shows the map source, detected cTab edition, terrain and **Collapse panel**. Check that the cache, update age and diagnostics action are absent.
 26. End the mission. The browser may remain open, but its localhost server must stop accepting connections after the 15-second heartbeat grace period.
 27. Start another mission without restarting Arma. The bridge must restart the companion and open the new protected localhost session automatically.
 
@@ -48,7 +48,7 @@ This is an unsigned local development build. It is not a Workshop release and ha
    All tracked contacts must remain on the map; AI-only contacts have an
    **AI** badge below their normal symbol without changing their side color.
 2. Move the AI contacts, hide **BFT names**, and overlap their labels. Their
-   AI badges must remain visible. Toggle **Units** off and on: it controls
+   AI badges must remain visible. Toggle **Units** off and on: the own-position arrow stays visible. The switch controls
    both player and AI contacts, and the toolbar count includes both.
 3. Enter or leave a tracked vehicle and join or leave a mixed group without
    changing its leader or name. After the next full BFT collection (normally
@@ -83,10 +83,10 @@ This is an unsigned local development build. It is not a Workshop release and ha
 1. Open a mission with a long name, including a name containing underscores
    without spaces. Confirm the title wraps within the left panel across at most
    three lines. Hover over it to read the complete name.
-2. Resize the browser to a narrow or shorter window. The system cards,
-   **Copy diagnostics**, and **Collapse panel** must stay within the panel.
+2. Resize the browser to a narrow or shorter window. The system cards
+   and **Collapse panel** must stay within the panel.
    The friendly-unit list must remain independently scrollable.
-3. Copy diagnostics, collapse the panel, and reopen it using the floating
+3. Collapse the panel, and reopen it using the floating
    **Units** control. Repeat after a mission change to check the updated title.
 
 ## Pause Menu Browser Reopen
@@ -118,9 +118,10 @@ must load, and subsequent edits and deletions must continue working.
 
 Close only the browser's WebSocket connection using developer tools, or let
 the computer suspend and resume. The page should reconnect on its own without
-F5. Retries back off to at most one attempt every ten seconds. If another
-freeze occurs, record whether map controls still respond and copy diagnostics
-before refreshing. Check the RPT for `Publish failed` and record the field name.
+F5. The reconnect warning must disappear once the next complete snapshot arrives.
+Retries back off to at most one attempt every ten seconds. If another
+freeze occurs, record whether map controls still respond and note any visible
+warning before refreshing. Check the RPT for `Publish failed` and record the field name.
 
 1. Join a mission after other players have already placed regular Arma and cTab markers. Existing markers must appear within two seconds.
 2. Let two players create and delete cTab markers at the same time. The browser must converge to the state currently visible in cTab without stale duplicates.
@@ -145,11 +146,13 @@ Run these checks while the browser remains open. Each equipment change should ta
 1. Start Tanoa or a terrain variant that reports the Arma world name `Tanoa`. Confirm the browser loads the PlanOps `tanoa` map.
 2. Start a community terrain represented in PlanOps Atlas by its exact world name. Confirm the terrain loads without a Companion code change.
 3. If available, start a terrain whose Arma world name is a PlanOps alias. Confirm the canonical catalog map loads only when its world size matches the active Arma terrain.
-4. Start a terrain absent from PlanOps Atlas. Confirm the browser keeps the coordinate-grid fallback and does not request tiles from an unrelated host.
+4. Start a terrain absent from PlanOps Atlas that has a supported local PBO satellite layer. Check for **local satellite** in the open panel, then collapse it. Verify the map has no floating title. Check a road junction and a coastline against the in-game map at several zoom levels. Compare grid references against `mapGridPosition player` on both standard and offset terrains. Test **Muted map**, **Grid**, **Center player** and **Follow player**.
+   - If the WRP size or material transforms disagree with the active terrain, or files are unavailable, expect the grid-only fallback.
+   - Remove map access while local tiles are loading. No satellite imagery should remain. Re-equip the map and verify the current terrain loads again.
 5. On Kamino, Jabiim, and G.O.S N'Djenahoud, confirm the terrain image, coordinate grid, player, BFT entities, and markers share the same Arma-local `0..worldSize` coordinate space despite the non-zero PlanOps raster origin.
 6. On Vidda (`blud_vidda`, 12,288 metres), confirm the satellite map loads instead of the grid fallback. Compare player and marker positions with Arma, zoom across several levels, and reopen the browser to verify cached tiles. Atlas currently provides only a satellite layer for this terrain.
 
-When reporting a terrain failure, use **Copy diagnostics** and remove the Arma
+When reporting a terrain failure, note the map source message and remove the Arma
 `-noLogs` launch option before collecting a new RPT. A startup-only RPT cannot
 show which companion version or mission terrain actually ran.
 

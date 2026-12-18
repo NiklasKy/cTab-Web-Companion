@@ -64,6 +64,7 @@ private _result = call {
             _x getOrDefault ["alpha", 1],
             _x getOrDefault ["marker_type", ""],
             _x getOrDefault ["icon_size", 32],
+            _x getOrDefault ["draw_priority", 0],
             _x getOrDefault ["icon_path", ""],
             _x getOrDefault ["overlay_icon_path", ""],
             _x getOrDefault ["brush", ""],

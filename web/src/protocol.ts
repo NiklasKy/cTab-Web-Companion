@@ -39,6 +39,7 @@ export interface TacticalMarker {
   icon_path: string;
   /** Configured CfgMarkers canvas size; older exporters use the vanilla default. */
   icon_size?: number;
+  draw_priority?: number;
   overlay_icon_path: string;
   brush: string;
   size: Point2;
@@ -46,11 +47,23 @@ export interface TacticalMarker {
   channel: number;
 }
 
+export interface GridLevel {
+  step_x: number;
+  step_y: number;
+  format_x: string;
+  format_y: string;
+}
+export interface TerrainGrid {
+  offset_x: number;
+  offset_y: number;
+  levels: GridLevel[];
+}
+
 export interface SessionSnapshot {
   mission_name: string;
   ctab_edition: CtabEdition;
   capabilities: TacticalCapabilities;
-  terrain: { world_name: string; display_name: string; world_size: number };
+  terrain: { world_name: string; display_name: string; world_size: number; grid?: TerrainGrid };
   entities: TacticalEntity[];
   markers: TacticalMarker[];
   snapshot_counts?: { entities: number; markers: number };
@@ -144,6 +157,7 @@ function parseSnapshot(payload: Record<string, unknown>): SessionSnapshot | null
     || payload.markers.length > 4_096) {
     return null;
   }
+  const grid = parseGrid(payload.terrain.grid);
   const entities = payload.entities.map(parseEntity);
   const markers = payload.markers.map(parseMarker);
   const capabilities = parseCapabilities(payload.capabilities);
@@ -165,7 +179,8 @@ function parseSnapshot(payload: Record<string, unknown>): SessionSnapshot | null
     terrain: {
       world_name: payload.terrain.world_name,
       display_name: payload.terrain.display_name,
-      world_size: payload.terrain.world_size
+      world_size: payload.terrain.world_size,
+      ...(grid ? { grid } : {})
     },
     entities: deduplicateById(entities.filter((item): item is TacticalEntity => item !== null)),
     markers: deduplicateById(markers.filter((item): item is TacticalMarker => item !== null)),
@@ -173,6 +188,22 @@ function parseSnapshot(payload: Record<string, unknown>): SessionSnapshot | null
       snapshot_counts: { entities: counts.entities as number, markers: counts.markers as number }
     })
   };
+}
+
+function parseGrid(value: unknown): TerrainGrid | undefined {
+  if (!isRecord(value) || !isFiniteNumber(value.offset_x) || !isFiniteNumber(value.offset_y)
+    || Math.abs(value.offset_x) > 10_000_000 || Math.abs(value.offset_y) > 10_000_000
+    || !Array.isArray(value.levels) || value.levels.length > 12) return;
+  const levels: GridLevel[] = [];
+  for (const level of value.levels) {
+    if (!isRecord(level) || !isFiniteNumber(level.step_x) || !isFiniteNumber(level.step_y)
+      || Math.abs(level.step_x) < 1 || Math.abs(level.step_y) < 1
+      || Math.abs(level.step_x) > 1_000_000 || Math.abs(level.step_y) > 1_000_000
+      || typeof level.format_x !== "string" || typeof level.format_y !== "string"
+      || level.format_x.length > 8 || level.format_y.length > 8) continue;
+    levels.push({ step_x: level.step_x, step_y: level.step_y, format_x: level.format_x, format_y: level.format_y });
+  }
+  if (levels.length) return { offset_x: value.offset_x, offset_y: value.offset_y, levels };
 }
 
 function parseCapabilities(value: unknown): TacticalCapabilities | null {
@@ -266,6 +297,7 @@ function parseMarker(value: unknown): TacticalMarker | null {
     || !isRequiredText(value.color) || !isFiniteNumber(value.alpha)
     || value.alpha < 0 || value.alpha > 1 || !isOptionalText(value.marker_type)
     || !isOptionalText(value.icon_path) || !isOptionalText(value.overlay_icon_path)
+    || (value.draw_priority !== undefined && !isFiniteNumber(value.draw_priority))
     || (value.icon_size !== undefined && (!isFiniteNumber(value.icon_size)
       || value.icon_size <= 0 || value.icon_size > 1_024))
     || !isOptionalText(value.brush)
@@ -279,6 +311,7 @@ function parseMarker(value: unknown): TacticalMarker | null {
     direction: value.direction, color: value.color, alpha: value.alpha,
     marker_type: value.marker_type, brush: value.brush, size: value.size,
     icon_path: value.icon_path, overlay_icon_path: value.overlay_icon_path,
+    draw_priority: value.draw_priority === undefined ? 0 : value.draw_priority,
     icon_size: value.icon_size === undefined ? 32 : value.icon_size as number,
     polyline: value.polyline as Point2[], channel: value.channel
   };

@@ -1,17 +1,17 @@
 /** Keep overflowing map controls reachable with mouse, touch, and keyboard input. */
-export function createScrollableToolbar(toolbar: HTMLElement): HTMLElement {
+export function createScrollableToolbar(toolbar: HTMLElement, id = "map-display-controls", name = "map"): HTMLElement {
   const shell = document.createElement("div");
   shell.className = "toolbar-shell";
-  toolbar.id = "map-display-controls";
+  toolbar.id = id;
 
   const createScrollButton = (direction: "left" | "right"): HTMLButtonElement => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "action-button toolbar-scroll-button";
     button.textContent = direction === "left" ? "‹" : "›";
-    button.setAttribute("aria-label", `Scroll map controls ${direction}`);
+    button.setAttribute("aria-label", `Scroll ${name} controls ${direction}`);
     button.setAttribute("aria-controls", toolbar.id);
-    button.title = `Scroll map controls ${direction}`;
+    button.title = button.getAttribute("aria-label")!;
     button.hidden = true;
     button.addEventListener("click", () => {
       toolbar.scrollBy({
@@ -45,6 +45,7 @@ export function createScrollableToolbar(toolbar: HTMLElement): HTMLElement {
   const resize = new ResizeObserver(update);
   resize.observe(shell);
   resize.observe(toolbar);
+  new MutationObserver(update).observe(toolbar, { childList: true });
   window.requestAnimationFrame(update);
 
   toolbar.addEventListener("wheel", (event: WheelEvent) => {

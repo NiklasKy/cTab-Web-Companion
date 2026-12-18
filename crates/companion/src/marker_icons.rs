@@ -29,9 +29,9 @@ pub(crate) struct MarkerIconService {
 }
 
 #[derive(Clone, Debug)]
-struct PboLocation {
-    path: PathBuf,
-    prefix: String,
+pub(crate) struct PboLocation {
+    pub(crate) path: PathBuf,
+    pub(crate) prefix: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -140,6 +140,50 @@ impl MarkerIconService {
         tokio::task::spawn_blocking(move || cache::stats(&root))
             .await
             .unwrap_or_default()
+    }
+
+    pub(crate) fn terrain_archives(
+        &self,
+        source: &ctab_web_protocol::LocalSource,
+    ) -> Option<(String, Vec<PboLocation>)> {
+        let root = self.arma_root.as_ref()?;
+        let wrp = normalize_pbo_component(&source.wrp)?;
+        if !wrp.ends_with(".wrp") || !wrp.contains('\\') {
+            return None;
+        }
+        let base = wrp.starts_with("a3\\");
+        let index = if base {
+            self.pbo_index.get_or_init(|| build_pbo_index(root)).clone()
+        } else {
+            if !valid_mod_directory(&source.mod_directory)
+                || !valid_workshop_id(&source.workshop_id)
+            {
+                return None;
+            }
+            let reference = ModIconReference {
+                mod_directory: source.mod_directory.clone(),
+                workshop_id: source.workshop_id.clone(),
+                mod_hash: String::new(),
+                virtual_path: wrp.clone(),
+            };
+            self.mod_index(root, &reference).ok()?.as_ref().clone()
+        };
+        let (folder, _) = wrp.rsplit_once('\\')?;
+        let matches = index
+            .into_iter()
+            .filter(|archive| {
+                folder == archive.prefix
+                    || folder
+                        .strip_prefix(&archive.prefix)
+                        .is_some_and(|tail| tail.starts_with('\\'))
+                    || archive
+                        .prefix
+                        .strip_prefix(folder)
+                        .is_some_and(|tail| tail.starts_with('\\'))
+                    || (base && archive.prefix == "a3\\map_data")
+            })
+            .collect();
+        Some((wrp, matches))
     }
 
     fn mod_index(
@@ -401,7 +445,15 @@ fn extract_virtual_file(
     Err(MarkerIconError::Unavailable)
 }
 
-fn extract_pbo_entry(path: &Path, requested: &str) -> Result<Vec<u8>, MarkerIconError> {
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PboEntry {
+    pub(crate) offset: u64,
+    pub(crate) size: u32,
+    pub(crate) compressed: bool,
+    pub(crate) original: u32,
+}
+
+pub(crate) fn read_pbo_table(path: &Path) -> Result<Vec<(String, PboEntry)>, MarkerIconError> {
     let file = File::open(path).map_err(|_| MarkerIconError::Unavailable)?;
     let file_length = file
         .metadata()
@@ -417,6 +469,13 @@ fn extract_pbo_entry(path: &Path, requested: &str) -> Result<Vec<u8>, MarkerIcon
                 break;
             }
             let _ = read_c_string(&mut reader, 2048)?;
+            if reader
+                .stream_position()
+                .map_err(|_| MarkerIconError::Unsupported)?
+                > MAX_PBO_HEADER_BYTES
+            {
+                return Err(MarkerIconError::Unsupported);
+            }
         }
     } else if !first_name.is_empty() || first_original != 0 || first_size != 0 {
         return Err(MarkerIconError::Unsupported);
@@ -447,33 +506,47 @@ fn extract_pbo_entry(path: &Path, requested: &str) -> Result<Vec<u8>, MarkerIcon
         .stream_position()
         .map_err(|_| MarkerIconError::Unsupported)?;
     let mut offset = data_start;
-    for (name, mime, original_size, data_size) in entries {
-        let size = usize::try_from(data_size).map_err(|_| MarkerIconError::Unsupported)?;
-        if name.eq_ignore_ascii_case(requested) {
-            if size == 0 || size > MAX_ENTRY_BYTES || &mime == b"srpC" || original_size > data_size
-            {
-                return Err(MarkerIconError::Unsupported);
-            }
-            let end = offset
-                .checked_add(u64::from(data_size))
-                .ok_or(MarkerIconError::Unsupported)?;
-            if end > file_length {
-                return Err(MarkerIconError::Unsupported);
-            }
-            reader
-                .seek(SeekFrom::Start(offset))
-                .map_err(|_| MarkerIconError::Unavailable)?;
-            let mut output = vec![0_u8; size];
-            reader
-                .read_exact(&mut output)
-                .map_err(|_| MarkerIconError::Unavailable)?;
-            return Ok(output);
-        }
-        offset = offset
-            .checked_add(u64::from(data_size))
-            .ok_or(MarkerIconError::Unsupported)?;
+    let mut table = Vec::with_capacity(entries.len());
+    if entries.len() == MAX_PBO_ENTRIES {
+        return Err(MarkerIconError::Unsupported);
     }
-    Err(MarkerIconError::Unavailable)
+    for (name, mime, original, size) in entries {
+        let end = offset
+            .checked_add(u64::from(size))
+            .filter(|end| *end <= file_length)
+            .ok_or(MarkerIconError::Unsupported)?;
+        if mime == [0; 4] || &mime == b"srpC" {
+            table.push((
+                name,
+                PboEntry {
+                    offset,
+                    size,
+                    compressed: &mime == b"srpC",
+                    original,
+                },
+            ));
+        }
+        offset = end;
+    }
+    Ok(table)
+}
+
+fn extract_pbo_entry(path: &Path, requested: &str) -> Result<Vec<u8>, MarkerIconError> {
+    let (_, entry) = read_pbo_table(path)?
+        .into_iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case(requested))
+        .ok_or(MarkerIconError::Unavailable)?;
+    let size = entry.size as usize;
+    if size == 0 || size > MAX_ENTRY_BYTES || entry.compressed || entry.original > entry.size {
+        return Err(MarkerIconError::Unsupported);
+    }
+    let mut file = File::open(path).map_err(|_| MarkerIconError::Unavailable)?;
+    file.seek(SeekFrom::Start(entry.offset))
+        .map_err(|_| MarkerIconError::Unavailable)?;
+    let mut output = vec![0_u8; size];
+    file.read_exact(&mut output)
+        .map_err(|_| MarkerIconError::Unavailable)?;
+    Ok(output)
 }
 
 fn read_entry_fields(
@@ -534,12 +607,26 @@ pub(crate) fn decode_paa_to_png(bytes: &[u8]) -> Result<Vec<u8>, MarkerIconError
     cursor = cursor
         .checked_add(2 + palette_length)
         .ok_or(MarkerIconError::Unsupported)?;
+    let rgba = decode_mip(format, &bytes[cursor..], MAX_PAA_DIMENSION)?;
+    let mut png = Vec::new();
+    PngEncoder::new(&mut png)
+        .write_image(&rgba, rgba.width(), rgba.height(), ExtendedColorType::Rgba8)
+        .map_err(|_| MarkerIconError::Unsupported)?;
+    Ok(png)
+}
+
+pub(crate) fn decode_mip(
+    format: Format,
+    bytes: &[u8],
+    max_dimension: usize,
+) -> Result<image::RgbaImage, MarkerIconError> {
+    let mut cursor = 0;
     let raw_width = read_u16(bytes, cursor)?;
     let width = usize::from(raw_width & 0x7fff);
     let height = usize::from(read_u16(bytes, cursor + 2)?);
     let data_size = read_u24(bytes, cursor + 4)?;
     cursor = cursor.checked_add(7).ok_or(MarkerIconError::Unsupported)?;
-    if width == 0 || height == 0 || width > MAX_PAA_DIMENSION || height > MAX_PAA_DIMENSION {
+    if width == 0 || height == 0 || width > max_dimension || height > max_dimension {
         return Err(MarkerIconError::Unsupported);
     }
     let block_bytes = match format {
@@ -573,11 +660,8 @@ pub(crate) fn decode_paa_to_png(bytes: &[u8]) -> Result<Vec<u8>, MarkerIconError
         .ok_or(MarkerIconError::Unsupported)?;
     let mut rgba = vec![0_u8; pixel_bytes];
     format.decompress(texture, width, height, &mut rgba);
-    let mut png = Vec::new();
-    PngEncoder::new(&mut png)
-        .write_image(&rgba, width as u32, height as u32, ExtendedColorType::Rgba8)
-        .map_err(|_| MarkerIconError::Unsupported)?;
-    Ok(png)
+    image::RgbaImage::from_raw(width as u32, height as u32, rgba)
+        .ok_or(MarkerIconError::Unsupported)
 }
 
 fn read_u16(bytes: &[u8], offset: usize) -> Result<u16, MarkerIconError> {

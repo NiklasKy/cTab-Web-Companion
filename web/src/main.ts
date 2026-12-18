@@ -4,6 +4,9 @@ import { appendText, replaceText } from "./dom";
 import { connectTacticalStream } from "./connection";
 import { applyEnvelope, type LiveState } from "./live-state";
 import { sortTacticalEntitiesByLabel } from "./panel";
+import { resolveMarkerColor } from "./marker-style";
+import type { DisplayMode } from "./bft-layout";
+import { distanceTo, type Selection } from "./bft-display";
 import { createScrollableToolbar } from "./toolbar";
 import {
   createCtabEntityIcon,
@@ -37,7 +40,23 @@ const headerActions = document.createElement("div");
 headerActions.className = "header-actions";
 headerActions.setAttribute("role", "toolbar");
 headerActions.setAttribute("aria-label", "Map display controls");
-const panelButton = toggleButton("Unit panel", true);
+let mode: DisplayMode = "Adaptive";
+const modePicker = document.createElement("nav");
+modePicker.className = "mode-picker";
+modePicker.setAttribute("aria-label", "Tracking view");
+const modes: DisplayMode[] = ["Adaptive", "Squad", "Command"];
+for (const name of modes) {
+  const button = toggleButton(name, mode === name);
+  button.addEventListener("click", () => {
+    mode = name;
+    for (const other of modePicker.children) other.setAttribute("aria-pressed", String(other === button));
+    tacticalMap?.setMode(name);
+    setPanelOpen(name === "Command");
+    updateSquadStrip();
+  });
+  modePicker.append(button);
+}
+const panelButton = toggleButton("Unit panel", false);
 panelButton.setAttribute("aria-controls", "unit-panel");
 const unitLayerButton = toggleButton("Units", true);
 const unitLayerCount = appendText(unitLayerButton, "span", "0", "control-count");
@@ -52,25 +71,14 @@ focusButton.classList.add("view-action");
 const fitButton = actionButton("Fit terrain");
 fitButton.classList.add("view-action");
 headerActions.append(
-  panelButton,
-  unitLayerButton,
-  markerLayerButton,
-  gridLayerButton,
-  bftNamesButton,
-  mutedMapButton,
-  followPlayerButton,
-  focusButton,
-  fitButton
+  followPlayerButton, focusButton, mutedMapButton, panelButton, unitLayerButton,
+  markerLayerButton, gridLayerButton, bftNamesButton, fitButton
 );
 
-const connection = document.createElement("div");
-connection.className = "connection-summary";
-appendText(connection, "span", "LOCAL LINK", "section-label");
-const status = appendText(connection, "strong", "Connecting", "status status-waiting");
-header.append(brand, createScrollableToolbar(headerActions), connection);
+header.append(brand, modePicker, createScrollableToolbar(headerActions));
 
 const body = document.createElement("div");
-body.className = "workspace";
+body.className = "workspace panel-collapsed";
 const panel = document.createElement("aside");
 panel.className = "side-panel";
 panel.id = "unit-panel";
@@ -99,16 +107,12 @@ const runtimeGrid = document.createElement("div");
 runtimeGrid.className = "runtime-grid";
 const editionStatus = runtimeItem("EDITION", "Waiting");
 const terrainStatusItem = runtimeItem("TERRAIN", "Waiting");
-const cacheStatus = runtimeItem("TILE CACHE", "Bounded local cache");
-const updateStatus = runtimeItem("LAST UPDATE", "Waiting");
-runtimeGrid.append(editionStatus.root, terrainStatusItem.root, cacheStatus.root, updateStatus.root);
-const diagnosticsButton = actionButton("Copy diagnostics");
-diagnosticsButton.classList.add("diagnostics-button");
+runtimeGrid.append(editionStatus.root, terrainStatusItem.root);
 const terrainSource = appendText(panelFooter, "span", "Map source pending", "terrain-source");
 const collapseButton = actionButton("Collapse panel");
 collapseButton.classList.add("collapse-button");
 collapseButton.setAttribute("aria-controls", "unit-panel");
-panelFooter.append(runtimeGrid, diagnosticsButton, collapseButton);
+panelFooter.append(runtimeGrid, collapseButton);
 panel.append(operation, unitSection, panelFooter);
 
 const mapStage = document.createElement("section");
@@ -120,7 +124,40 @@ const panelReopenButton = actionButton("Units ›");
 panelReopenButton.classList.add("panel-reopen-button");
 panelReopenButton.setAttribute("aria-label", "Open friendly unit panel");
 panelReopenButton.setAttribute("aria-controls", "unit-panel");
-mapStage.append(mapElement, panelReopenButton);
+const north = appendText(mapStage, "span", "N", "north");
+north.title = "North";
+const selectionPanel = document.createElement("section");
+selectionPanel.className = "selection";
+selectionPanel.hidden = true;
+selectionPanel.setAttribute("aria-label", "Selected contact");
+const selectedCopy = document.createElement("div");
+const selectedName = appendText(selectedCopy, "strong", "");
+const selectedDetails = appendText(selectedCopy, "span", "", "section-label");
+const nextButton = actionButton("Next");
+nextButton.addEventListener("click", () => tacticalMap?.nextContact());
+const clearButton = actionButton("×");
+clearButton.setAttribute("aria-label", "Clear selection");
+clearButton.addEventListener("click", () => tacticalMap?.clearSelection());
+selectionPanel.append(selectedCopy, nextButton, clearButton);
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape") tacticalMap?.clearSelection();
+});
+
+const warning = document.createElement("div");
+warning.className = "connection-warning";
+warning.setAttribute("role", "alert");
+warning.hidden = true;
+const squad = document.createElement("div");
+squad.className = "header-actions squad-list";
+squad.setAttribute("role", "toolbar");
+squad.setAttribute("aria-label", "Squad members");
+const strip = createScrollableToolbar(squad, "squad-controls", "squad");
+strip.classList.add("squad-strip");
+strip.hidden = true;
+for (const control of [north, panelReopenButton, strip, warning, selectionPanel]) {
+  control.dataset.mapControl = "";
+}
+mapStage.append(mapElement, panelReopenButton, selectionPanel, warning, strip);
 body.append(panel, mapStage);
 shell.append(header, body);
 app.append(shell);
@@ -135,18 +172,18 @@ if (token === null) {
     mapElement,
     token,
     renderTerrainStatus,
-    (following) => followPlayerButton.setAttribute("aria-pressed", String(following))
+    (following) => followPlayerButton.setAttribute("aria-pressed", String(following)),
+    renderSelection
   );
   connectTacticalStream(token, {
     onStatus: setStatus,
     onEnvelope: (envelope, firstSnapshot) => {
       const previous = firstSnapshot ? null : liveState;
       liveState = applyEnvelope(previous, envelope);
+      if (firstSnapshot) tacticalMap?.clearSelection();
       if (liveState !== previous && liveState !== null) scheduleRender(envelope.type);
     }
   });
-  void refreshRuntimeStatus(token);
-  window.setInterval(() => void refreshRuntimeStatus(token), 2_000);
 }
 
 focusButton.addEventListener("click", () => tacticalMap?.focusPlayer());
@@ -156,21 +193,25 @@ followPlayerButton.addEventListener("click", () => {
   followPlayerButton.setAttribute("aria-pressed", String(following));
 });
 fitButton.addEventListener("click", () => tacticalMap?.fitTerrain());
-const togglePanel = (): void => {
-  const collapsed = body.classList.toggle("panel-collapsed");
-  panelButton.setAttribute("aria-pressed", String(!collapsed));
+function setPanelOpen(open: boolean): void {
+  body.classList.toggle("panel-collapsed", !open);
+  panelButton.setAttribute("aria-pressed", String(open));
   window.requestAnimationFrame(() => tacticalMap?.invalidateSize());
-};
+}
+const togglePanel = (): void => setPanelOpen(body.classList.contains("panel-collapsed"));
 panelButton.addEventListener("click", togglePanel);
 collapseButton.addEventListener("click", togglePanel);
 panelReopenButton.addEventListener("click", togglePanel);
 bindLayerToggle(unitLayerButton, "entities");
 bindLayerToggle(markerLayerButton, "markers");
 bindLayerToggle(gridLayerButton, "grid");
+unitLayerButton.addEventListener("click", updateSquadStrip);
 bindMapViewToggle(bftNamesButton, (visible) => tacticalMap?.setBftNamesVisible(visible));
 bindMapViewToggle(mutedMapButton, (muted) => tacticalMap?.setMapMuted(muted));
-diagnosticsButton.addEventListener("click", () => void copyDiagnostics());
 
+const ranges = new Map<string, HTMLElement>();
+let unitInventorySize = 0;
+let selectedKey: string | null = null;
 let renderFrame: number | null = null;
 const pendingRenderTypes = new Set<TacticalEnvelope["type"]>();
 
@@ -189,6 +230,8 @@ function scheduleRender(type: TacticalEnvelope["type"]): void {
           renderPanel(snapshot);
         } else if (pendingRenderTypes.has("position_delta")) {
           tacticalMap?.updatePositions(snapshot);
+          if (snapshot.entities.length !== unitInventorySize) renderPanel(snapshot);
+          else updateDistances(snapshot);
         }
         if (pendingRenderTypes.has("marker_delta")) {
           tacticalMap?.updateMarkers(snapshot);
@@ -206,17 +249,31 @@ function renderSnapshot(snapshot: SessionSnapshot): void {
 }
 
 function renderPanel(snapshot: SessionSnapshot): void {
+  unitInventorySize = snapshot.entities.length;
   replaceText(missionName, snapshot.mission_name);
   missionName.title = snapshot.mission_name;
   replaceText(terrainName, `${snapshot.terrain.display_name} · ${Math.round(snapshot.terrain.world_size / 1_000)} km`);
-  const friendlyEntities = sortTacticalEntitiesByLabel(snapshot.entities.filter(isPanelEntity));
+  replaceText(editionStatus.value, editionLabel(snapshot.ctab_edition));
+  replaceText(terrainStatusItem.value, snapshot.terrain.display_name);
+  const friendlyEntities = sortTacticalEntitiesByLabel(snapshot.entities.filter(isPanelEntity))
+    .sort((left, right) => Number(left.kind === "bft_vehicle") - Number(right.kind === "bft_vehicle"));
   replaceText(unitCount, String(friendlyEntities.length));
   replaceText(unitLayerCount, String(snapshot.entities.filter((entity) => entityDisplayCategory(entity) !== "member").length));
   replaceText(markerLayerCount, String(snapshot.markers.length));
+  const focused = document.activeElement;
+  const previous = focused instanceof HTMLElement ? focused.dataset.unitId : undefined;
   feed.replaceChildren();
+  squad.replaceChildren();
+  ranges.clear();
+  let section = "";
   for (const entity of friendlyEntities.slice(0, 200)) {
-    const row = document.createElement("div");
-    row.className = "unit-row";
+    const group = entity.kind === "bft_vehicle" ? "Vehicles" : "Groups";
+    if (group !== section) {
+      section = group;
+      appendText(feed, "strong", section, "section-label unit-heading");
+    }
+    const row = unitButton(entity.id, entity.label);
+    row.classList.add("unit-row");
     const iconCell = document.createElement("span");
     iconCell.className = "unit-list-icon";
     if (token !== null) {
@@ -232,8 +289,25 @@ function renderPanel(snapshot: SessionSnapshot): void {
     copy.className = "unit-row-copy";
     appendText(copy, "strong", entity.label);
     appendText(copy, "span", entity.kind === "bft_vehicle" ? "VEHICLE" : "FRIENDLY GROUP", "unit-type");
+    const distance = appendText(row, "span", "", "unit-range");
+    ranges.set(entity.id, distance);
     row.prepend(iconCell, copy);
     feed.append(row);
+  }
+  const members = sortTacticalEntitiesByLabel(snapshot.entities.filter(entity =>
+    entity.kind === "bft_unit" && entityDisplayCategory(entity) === "member" && entity.is_ai !== true));
+  for (const member of members) {
+    const button = unitButton(member.id, member.label);
+    button.className = "action-button";
+    button.style.setProperty("--team-color", resolveMarkerColor(member.color));
+    appendText(button, "span", member.label);
+    squad.append(button);
+  }
+  updateDistances(snapshot);
+  updateSquadStrip();
+  if (previous !== undefined) {
+    Array.from(body.querySelectorAll<HTMLButtonElement>("[data-unit-id]"))
+      .find(button => button.dataset.unitId === previous)?.focus({ preventScroll: true });
   }
   if (friendlyEntities.length > 200) {
     appendText(feed, "span", "Additional friendly units remain visible on the map.", "empty-state");
@@ -242,6 +316,62 @@ function renderPanel(snapshot: SessionSnapshot): void {
       ? "No player groups or vehicles are currently available."
       : "Equip a supported cTab device to display friendly units.";
     appendText(feed, "span", message, "empty-state");
+  }
+}
+
+function unitButton(id: string, label: string): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.dataset.unitId = id;
+  button.setAttribute("aria-label", "Locate " + label);
+  button.setAttribute("aria-pressed", String(selectedKey === "unit:" + id));
+  button.title = label;
+  button.addEventListener("click", () => {
+    if (unitLayerButton.getAttribute("aria-pressed") !== "true") unitLayerButton.click();
+    if (window.matchMedia("(max-width: 760px)").matches) setPanelOpen(false);
+    tacticalMap?.locateUnit(id);
+  });
+  return button;
+}
+
+function updateDistances(snapshot: SessionSnapshot): void {
+  const player = snapshot.entities.find(entity => entity.kind === "player");
+  for (const entity of snapshot.entities) {
+    const range = ranges.get(entity.id);
+    if (!range) continue;
+    const value = distanceTo(player, entity.position);
+    if (range.textContent !== value) replaceText(range, value);
+  }
+}
+
+function updateSquadStrip(): void {
+  const snapshot = liveState?.snapshot;
+  if (!snapshot) return;
+  const units = unitLayerButton.getAttribute("aria-pressed") === "true";
+  const showSquad = mode === "Squad" && units && snapshot.capabilities.bft;
+  strip.hidden = !showSquad || !squad.childElementCount;
+}
+
+function renderSelection(selection: Selection | null): void {
+  const key = selection?.key ?? null;
+  if (selectedKey !== key) {
+    selectedKey = key;
+    // Reflow once after the selection card changes the available label space.
+    tacticalMap?.invalidateSize();
+    for (const button of body.querySelectorAll<HTMLButtonElement>("[data-unit-id]")) {
+      button.setAttribute("aria-pressed", String(key === "unit:" + button.dataset.unitId));
+    }
+  }
+  selectionPanel.hidden = !selection;
+  if (!selection) return;
+  selectedName.title = selection.name;
+  if (selectedName.textContent !== selection.name) replaceText(selectedName, selection.name);
+  const info = [selection.category, selection.ai ? "AI" : "", selection.range].filter(Boolean).join(" · ");
+  if (selectedDetails.textContent !== info) replaceText(selectedDetails, info);
+  nextButton.hidden = selection.count < 2;
+  if (!nextButton.hidden) {
+    const next = `Next · ${selection.index}/${selection.count}`;
+    if (nextButton.textContent !== next) replaceText(nextButton, next);
   }
 }
 
@@ -260,91 +390,7 @@ function renderTerrainStatus(terrainStatus: TerrainStatus): void {
   }
 }
 
-interface RuntimeStatus {
-  connection: "live" | "waiting";
-  edition: CtabEdition;
-  terrain: string | null;
-  update_age_ms: number | null;
-  heartbeat_timeout_ms: number;
-  terrain_cache_bytes: number;
-  terrain_cache_limit_bytes: number;
-  marker_cache_bytes: number;
-  marker_cache_limit_bytes: number;
-  diagnostics: string[];
-}
-
-let lastRuntimeStatus: RuntimeStatus | null = null;
-
-async function refreshRuntimeStatus(sessionToken: string): Promise<void> {
-  try {
-    const response = await fetch(`/status/${encodeURIComponent(sessionToken)}`, {
-      cache: "no-store",
-      credentials: "same-origin",
-      signal: AbortSignal.timeout(5_000)
-    });
-    if (!response.ok) return;
-    const value = await response.json() as unknown;
-    if (!isRuntimeStatus(value)) return;
-    lastRuntimeStatus = value;
-    replaceText(editionStatus.value, editionLabel(value.edition));
-    replaceText(terrainStatusItem.value, value.terrain ?? "Waiting");
-    replaceText(updateStatus.value, value.update_age_ms === null
-      ? "Waiting"
-      : `${Math.max(0, Math.round(value.update_age_ms / 1_000))} s ago`);
-    replaceText(cacheStatus.value, `${formatBytes(value.terrain_cache_bytes)} / ${formatBytes(value.terrain_cache_limit_bytes)}`);
-  } catch {
-    replaceText(updateStatus.value, "Unavailable");
-  }
-}
-
-async function copyDiagnostics(): Promise<void> {
-  const value = lastRuntimeStatus;
-  const summary = [
-    "cTab Web Companion diagnostics",
-    `Connection: ${value?.connection ?? "unknown"}`,
-    `Edition: ${value?.edition ?? "unknown"}`,
-    `Terrain: ${value?.terrain ?? "unknown"}`,
-    `Tile cache: ${cacheStatus.value.textContent ?? "unknown"}`,
-    `Marker cache: ${value === null ? "unknown" : `${formatBytes(value.marker_cache_bytes)} / ${formatBytes(value.marker_cache_limit_bytes)}`}`,
-    `Last update: ${value?.update_age_ms ?? "unknown"} ms`,
-    `Events: ${value?.diagnostics.join(", ") ?? "none"}`
-  ].join("\n");
-  try {
-    await navigator.clipboard.writeText(summary);
-    replaceText(diagnosticsButton, "Diagnostics copied");
-  } catch {
-    replaceText(diagnosticsButton, "Copy unavailable");
-  }
-  window.setTimeout(() => replaceText(diagnosticsButton, "Copy diagnostics"), 2_000);
-}
-
-function isRuntimeStatus(value: unknown): value is RuntimeStatus {
-  if (typeof value !== "object" || value === null) return false;
-  const candidate = value as Record<string, unknown>;
-  return (candidate.connection === "live" || candidate.connection === "waiting")
-    && ["none", "original", "devastator", "solar_60th", "unsupported"].includes(String(candidate.edition))
-    && (candidate.terrain === null || typeof candidate.terrain === "string")
-    && (candidate.update_age_ms === null || (typeof candidate.update_age_ms === "number" && Number.isFinite(candidate.update_age_ms)))
-    && typeof candidate.heartbeat_timeout_ms === "number"
-    && isNonNegativeNumber(candidate.terrain_cache_bytes)
-    && isNonNegativeNumber(candidate.terrain_cache_limit_bytes)
-    && isNonNegativeNumber(candidate.marker_cache_bytes)
-    && isNonNegativeNumber(candidate.marker_cache_limit_bytes)
-    && Array.isArray(candidate.diagnostics)
-    && candidate.diagnostics.length <= 32
-    && candidate.diagnostics.every((event) => typeof event === "string" && event.length <= 64);
-}
-
-function isNonNegativeNumber(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0;
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1_048_576) return `${Math.round(bytes / 1_024)} KiB`;
-  return `${Math.round(bytes / 1_048_576)} MiB`;
-}
-
-function editionLabel(edition: RuntimeStatus["edition"]): string {
+function editionLabel(edition: CtabEdition): string {
   if (edition === "original") return "cTab Original";
   if (edition === "devastator") return "Devastator";
   if (edition === "solar_60th") return "60th Solar AuxMod";
@@ -407,8 +453,9 @@ function bindMapViewToggle(
 }
 
 function setStatus(message: string, kind: "waiting" | "connected" | "error"): void {
-  replaceText(status, message);
-  status.className = `status status-${kind}`;
+  warning.hidden = kind === "connected";
+  replaceText(warning, warning.hidden ? "" : message);
+  tacticalMap?.invalidateSize();
 }
 
 function requireElement(id: string): HTMLElement {

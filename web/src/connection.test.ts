@@ -26,6 +26,25 @@ beforeEach(() => { vi.useFakeTimers(); FakeSocket.instances = []; vi.stubGlobal(
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe("local stream recovery", () => {
+  it("clears the reconnect warning only after a complete snapshot and stays quiet on updates", () => {
+    const onStatus = vi.fn();
+    const stop = connectTacticalStream("a".repeat(64), { onEnvelope: vi.fn(), onStatus });
+    const first = FakeSocket.instances[0]!;
+    first.dispatchEvent(new Event("open"));
+    expect(onStatus).not.toHaveBeenCalled();
+    first.receive(snapshot);
+    first.receive({ ...snapshot, sequence: 101 });
+    expect(onStatus).toHaveBeenCalledTimes(1);
+    first.dispatchEvent(new CloseEvent("close", { code: 1006 }));
+    vi.advanceTimersByTime(1000);
+    const second = FakeSocket.instances[1]!;
+    second.dispatchEvent(new Event("open"));
+    expect(onStatus).toHaveBeenLastCalledWith("Reconnecting", "waiting");
+    second.receive(snapshot);
+    expect(onStatus).toHaveBeenLastCalledWith("Connected", "connected");
+    stop();
+  });
+
   it("keeps the existing inventory until a chunked checkpoint completes", () => {
     const receive = vi.fn();
     const stop = connectTacticalStream("a".repeat(64), { onEnvelope: receive, onStatus: vi.fn() });

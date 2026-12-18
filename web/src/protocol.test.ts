@@ -42,6 +42,19 @@ const fixture = {
 };
 
 describe("snapshot parser", () => {
+  it("keeps configured grid offsets and ignores unusable or missing optional levels", () => {
+    const grid = {
+      offset_x: 25, offset_y: 8000, levels: [{ step_x: 200, step_y: -100, format_x: "00", format_y: "000" }]
+    };
+    const read = (config: unknown) => parseSnapshotEnvelope({
+      ...fixture, payload: { ...fixture.payload, terrain: { ...fixture.payload.terrain, grid: config } }
+    })?.payload.terrain;
+    expect(read(grid)?.grid).toEqual(grid);
+    expect(read(undefined)).toEqual(fixture.payload.terrain);
+    expect(read({ ...grid, offset_x: Infinity })).toEqual(fixture.payload.terrain);
+    expect(read({ ...grid, levels: [{ ...grid.levels[0], step_y: 0 }] })).toEqual(fixture.payload.terrain);
+  });
+
   it("preserves configured marker sizes in snapshots and deltas with a vanilla legacy default", () => {
     expect(parseSnapshotEnvelope(fixture)?.payload.markers[0]?.icon_size).toBe(32);
     const marker = { ...fixture.payload.markers[0]!, icon_size: 256 };
@@ -52,6 +65,18 @@ describe("snapshot parser", () => {
     for (const iconSize of [null, "256", -1, 0, 1025, Infinity, NaN]) {
       expect(parseSnapshotEnvelope({ ...fixture, payload: { ...fixture.payload, markers: [{ ...marker, icon_size: iconSize }] } })).toBeNull();
     }
+  });
+
+  it("reads signed Arma priorities in snapshots and deltas and defaults legacy markers to zero", () => {
+    expect(parseSnapshotEnvelope(fixture)?.payload.markers[0]?.draw_priority).toBe(0);
+    const delta = (priority: unknown) => parseTacticalEnvelope({
+      ...fixture, type: "marker_delta",
+      payload: { updated: [{ ...fixture.payload.markers[0], draw_priority: priority }], removed: [] }
+    });
+    const parsed = delta(-1.25);
+    if (parsed?.type !== "marker_delta") throw new Error("Missing marker delta");
+    expect(parsed.payload.updated[0]?.draw_priority).toBe(-1.25);
+    for (const invalid of ["2", null, Infinity, NaN]) expect(delta(invalid)).toBeNull();
   });
 
   it("bounds split-snapshot counts and rejects incomplete or undersized count metadata", () => {

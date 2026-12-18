@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import L from "leaflet";
 import { createTerrainCrs } from "./map";
-import { parseTerrainMetadata, type TerrainMetadata } from "./terrain";
+import { parseLocalMetadata, parseTerrainMetadata, type TerrainMetadata } from "./terrain";
 
 const altis: TerrainMetadata = Object.freeze({
   world_name: "Altis",
@@ -45,6 +45,19 @@ describe("terrain metadata", () => {
       factor_y: 0.012375
     };
     expect(parseTerrainMetadata(noAttribution)).toBeNull();
+  });
+
+  it("maps both corners of a local satellite layer to the exact world bounds at every scale", () => {
+    const input = { world_name: "Malden", size_in_meters: 12800, max_zoom: 6 };
+    const crs = createTerrainCrs(parseLocalMetadata(input)!);
+    for (const z of [0, 4, 6, 9]) {
+      const extent = 256 * 2 ** z;
+      expect(crs.latLngToPoint(L.latLng(12800, 0), z)).toEqual(L.point(0, 0));
+      expect(crs.latLngToPoint(L.latLng(0, 12800), z)).toEqual(L.point(extent, extent));
+      expect(crs.latLngToPoint(L.latLng(10200, 7800), z)).toEqual(L.point(extent * 7800 / 12800, extent * 2600 / 12800));
+    }
+    expect(parseLocalMetadata({ ...input, max_zoom: 32 })).toBeNull();
+    expect(parseLocalMetadata({ ...input, size_in_meters: 0 })).toBeNull();
   });
 
   it("maps Arma metre coordinates against the catalog tile edge", () => {

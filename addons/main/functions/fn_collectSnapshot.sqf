@@ -12,8 +12,50 @@ if (_refreshCtab && { _hasBft } && { _edition in ["original", "devastator", "sol
     };
 };
 
-private _worldDisplayName = getText (configFile >> "CfgWorlds" >> worldName >> "description");
+private _worldConfig = configFile >> "CfgWorlds" >> worldName;
+private _worldDisplayName = getText (_worldConfig >> "description");
 if (_worldDisplayName isEqualTo "") then { _worldDisplayName = worldName; };
+private _terrain = createHashMapFromArray [
+    ["world_name", worldName],
+    ["display_name", _worldDisplayName select [0, 512]],
+    ["world_size", worldSize]
+];
+
+if (_hasMap || _hasOwnPosition) then {
+    private _grid = _worldConfig >> "Grid";
+    private _levels = [];
+    {
+        private _sx = getNumber (_x >> "stepX");
+        private _sy = getNumber (_x >> "stepY");
+        if (abs _sx >= 1 && { abs _sy >= 1 } && { count _levels < 12 }) then {
+            _levels pushBack createHashMapFromArray [
+                ["step_x", _sx], ["step_y", _sy],
+                ["format_x", (getText (_x >> "formatX")) select [0, 8]],
+                ["format_y", (getText (_x >> "formatY")) select [0, 8]]
+            ];
+        };
+    } forEach configProperties [_grid, "isClass _x", true];
+    if (_levels isNotEqualTo []) then {
+        _terrain set ["grid", createHashMapFromArray [
+            ["offset_x", getNumber (_grid >> "offsetX")],
+            ["offset_y", getNumber (_grid >> "offsetY")],
+            ["levels", _levels]
+        ]];
+    };
+};
+if (_hasMap) then {
+    private _wrp = getText (_worldConfig >> "worldName");
+    private _source = configSourceMod (_worldConfig >> "worldName");
+    if (_source isEqualTo "") then { _source = configSourceMod _worldConfig; };
+    private _mods = missionNamespace getVariable ["CTabWeb_loadedModLookup", createHashMap];
+    private _identity = _mods getOrDefault [toLower _source, ["0", ""]];
+    if (_wrp isNotEqualTo "" && { count _wrp <= 512 } && { count _source <= 128 }) then {
+        _terrain set ["local_source", createHashMapFromArray [
+            ["wrp", _wrp], ["mod_directory", _source],
+            ["workshop_id", _identity param [0, "0", [""]]]
+        ]];
+    };
+};
 private _currentMissionName = missionName;
 if (_currentMissionName isEqualTo "") then { _currentMissionName = "Arma 3 Mission"; };
 private _sideName = switch (side group player) do {
@@ -85,11 +127,7 @@ createHashMapFromArray [
     ["mission_name", _currentMissionName select [0, 512]],
     ["ctab_edition", _edition],
     ["capabilities", _capabilities],
-    ["terrain", createHashMapFromArray [
-        ["world_name", worldName],
-        ["display_name", _worldDisplayName select [0, 512]],
-        ["world_size", worldSize]
-    ]],
+    ["terrain", _terrain],
     ["entities", _entities],
     ["markers", _markers]
 ]

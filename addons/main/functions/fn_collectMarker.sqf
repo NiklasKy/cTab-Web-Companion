@@ -14,13 +14,13 @@ isNil {
         _fields = [
             _shape, markerPos _marker, markerSize _marker, markerType _marker,
             markerColor _marker, markerText _marker, markerDir _marker, markerAlpha _marker,
-            markerBrush _marker, markerChannel _marker,
+            markerBrush _marker, markerChannel _marker, markerDrawPriority _marker,
             if (_shape isEqualTo "polyline") then { markerPolyline _marker } else { [] }
         ];
     };
 };
 if (_fields isEqualTo []) exitWith { nil };
-_fields params ["_shape", "_position", "_size", "_markerType", "_markerColor", "_text", "_direction", "_alpha", "_brush", "_channel", "_rawPolyline"];
+_fields params ["_shape", "_position", "_size", "_markerType", "_markerColor", "_text", "_direction", "_alpha", "_brush", "_channel", "_drawPriority", "_rawPolyline"];
 private _markerConfig = configFile >> "CfgMarkers" >> _markerType;
 /* Metis components use a larger transparent canvas than vanilla icons.
  * Preserve the configured canvas size so components align at their native scale.
@@ -88,5 +88,6 @@ createHashMapFromArray [
     ["brush", _brush select [0, 512]],
     ["size", createHashMapFromArray [["x", _size select 0], ["y", _size select 1]]],
     ["polyline", _polyline],
+    ["draw_priority", _drawPriority],
     ["channel", _channel]
 ]

@@ -2,6 +2,7 @@
 
 mod cache;
 mod checkpoint;
+mod local_terrain;
 mod marker_icons;
 mod stream;
 mod terrain;
@@ -121,6 +122,7 @@ struct AppState {
     open_browser: bool,
     browser_url: String,
     terrain: TerrainService,
+    local_terrain: local_terrain::LocalTerrain,
     marker_icons: MarkerIconService,
     last_heartbeat: Mutex<Option<Instant>>,
     diagnostics: Mutex<VecDeque<&'static str>>,
@@ -177,6 +179,7 @@ async fn start_with_browser_opener(
         open_browser: options.open_browser,
         browser_url,
         terrain,
+        local_terrain: local_terrain::LocalTerrain::new(),
         marker_icons,
         last_heartbeat: Mutex::new(None),
         diagnostics: Mutex::new(VecDeque::from(["companion_started"])),
@@ -194,6 +197,14 @@ async fn start_with_browser_opener(
         .route(
             "/terrain/{token}/{world_name}/{zoom}/{x}/{y}",
             get(terrain_tile),
+        )
+        .route(
+            "/terrain/{token}/{world_name}/local/metadata",
+            get(local_metadata),
+        )
+        .route(
+            "/terrain/{token}/{world_name}/local/{zoom}/{x}/{y}",
+            get(local_tile),
         )
         .route("/marker-icon/{token}/{marker_type}", get(marker_icon))
         .route(
@@ -514,6 +525,58 @@ async fn terrain_tile(
     }
 }
 
+async fn local_metadata(
+    State(state): State<Arc<AppState>>,
+    Path((token, world)): Path<(String, String)>,
+) -> Response {
+    if !constant_time_equal(&token, &state.browser_token) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let Some(info) = active_terrain(&state, &world).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Some(zoom) = state
+        .local_terrain
+        .prepare(&state.marker_icons, &info)
+        .await
+    else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if active_terrain(&state, &world).await.as_ref() != Some(&info) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    (
+        [(CACHE_CONTROL, "no-store")],
+        axum::Json(serde_json::json!({
+            "world_name": info.world_name, "size_in_meters": info.world_size, "max_zoom": zoom
+        })),
+    )
+        .into_response()
+}
+
+async fn local_tile(
+    State(state): State<Arc<AppState>>,
+    Path((token, world, z, x, y)): Path<(String, String, u8, u32, u32)>,
+) -> Response {
+    if !constant_time_equal(&token, &state.browser_token) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let Some(info) = active_terrain(&state, &world).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Some(png) = state.local_terrain.tile(&info, z, x, y).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if active_terrain(&state, &world).await.as_ref() != Some(&info) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    (
+        [(CONTENT_TYPE, "image/png"), (CACHE_CONTROL, "no-store")],
+        png,
+    )
+        .into_response()
+}
+
 async fn active_terrain(
     state: &AppState,
     requested_world_name: &str,
@@ -530,7 +593,7 @@ async fn active_terrain(
         .terrain
         .world_name
         .eq_ignore_ascii_case(requested_world_name)
-        .then_some(snapshot.terrain.clone())
+        .then(|| snapshot.terrain.as_ref().clone())
 }
 
 fn terrain_error_response(error: TerrainError) -> Response {
@@ -1277,13 +1340,15 @@ mod tests {
         .expect("send bridge frame");
         tokio::time::sleep(Duration::from_millis(50)).await;
 
-        let response = reqwest::get(format!(
-            "http://{}/terrain/{}/Synthetic_Altis/metadata",
-            runtime.address, runtime.browser_token
-        ))
-        .await
-        .expect("request terrain metadata");
-        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        for route in ["metadata", "local/metadata", "local/0/0/0"] {
+            let response = reqwest::get(format!(
+                "http://{}/terrain/{}/Synthetic_Altis/{route}",
+                runtime.address, runtime.browser_token
+            ))
+            .await
+            .expect("request terrain data");
+            assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        }
         runtime.stop();
     }
 

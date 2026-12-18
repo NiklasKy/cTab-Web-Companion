@@ -26,11 +26,29 @@ Author: `[GRP9] NiklasKy`
 3. Start Arma normally through Steam.
 4. The bundled local companion starts automatically.
 5. The browser opens when the player enters a mission.
-6. Terrain tiles are downloaded from PlanOps Atlas on demand and cached for later use. Topographic layers are preferred; satellite-only terrains such as Vidda use their satellite layer. Terrains not available there remain usable with the coordinate-grid fallback.
+6. Terrain tiles are downloaded from PlanOps Atlas on demand and cached for later use. Topographic layers are preferred; satellite-only terrains such as Vidda use their satellite layer. If Atlas has no usable map, the companion looks for a matching satellite layer in the local Arma installation or the active terrain mod.
 
 Use **OPEN cWEB** at the top right of the mission pause menu to reopen a closed browser tab.
-Player-follow mode stays active when zooming with the mouse wheel; dragging
-the map or moving it with the arrow keys releases player following.
+
+### Terrain sources
+
+1. The companion tries cached or online PlanOps Atlas coverage first.
+2. Missing or incompatible metadata, or a completely unavailable tile view, triggers the local satellite fallback. The active terrain must have a matching WRP world size and a complete set of supported PBO satellite textures with verifiable material transforms. The local view uses geographic texture data, without the in-game vector overlays for buildings and place names. No Arma or Workshop assets are included in the mod package.
+3. Encrypted EBOs, unavailable mod directories and unsupported map layouts can leave only the coordinate grid. GPS-only access continues to show the grid and own position without loading map imagery.
+
+The **Unit panel** shows the mission, terrain and active map source. Grid lines use the active world's CfgWorlds offsets, signed steps and label formats. Player and marker positions stay in local Arma metres. Older snapshots that lack grid settings use the standard metric grid.
+
+### Tracking views
+
+- **Adaptive** starts with the map expanded. Zoom out for group, vehicle and cTab point names. Zoom in for squad and map labels, then individual AI names.
+- **Squad** puts human squad members in a scrollable strip using their team colors and gives their names priority.
+- **Command** opens the player group and vehicle list with live distances. The **Unit panel** toggle works in every view.
+
+Click a symbol to inspect it. Select **Next** or click a stack again to cycle through nearby contacts. Press Escape or click empty map space to clear the selection. The blue arrow indicates your heading and remains visible with **Units** off whenever your equipment provides a position.
+
+**Follow player** stays enabled during wheel zoom and view changes. Dragging, arrow-key panning, choosing a unit from a list or using **Fit terrain** releases follow mode. **Center player** recenters once. **Muted map** starts enabled and only darkens the terrain tiles.
+
+The web display uses each Arma marker's local drawing priority within its layer. Older records default to zero. Metis frames stay beneath their modifiers.
 
 No separate shortcut, administrator installation, or manually started web server is intended.
 
@@ -73,8 +91,8 @@ Build the complete unsigned local test mod with:
 
 The command runs the project validation suite, then creates:
 
-- `build\@cTab Web Companion Test v45` for the Arma Launcher **Local mod** action
-- `build\cTab-Web-Companion-Test-v45.zip` as a portable copy of the same folder
+- `build\@cTab Web Companion Test v47` for the Arma Launcher **Local mod** action
+- `build\cTab-Web-Companion-Test-v47.zip` as a portable copy of the same folder
 
 The generated `README_TESTING.md` contains the editor, browser, RPT, and shutdown checklist. BattlEye must remain disabled for this unsigned development smoke test.
 

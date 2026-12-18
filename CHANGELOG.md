@@ -2,6 +2,15 @@
 
 All notable changes to cTab Web Companion are documented in this file.
 
+## Unreleased
+
+- Keep mission and terrain names inside the unit panel. Use a matching local Arma satellite layer when Atlas coverage is unavailable. Align the grid with the active terrain configuration.
+- Add Adaptive, Squad and Command views with selectable contacts, team colors, live distances and cycling through overlapping contacts.
+- Protect the player heading and symbols during label placement. Keep the player visible when Units is hidden and center correctly at terrain edges.
+- Export Arma marker draw priority in snapshots and deltas. Preserve compound Metis symbols and support older marker records.
+- Darken bright terrain by default while retaining Follow player, Center player, Muted map and all other map actions.
+- Remove the map legend, persistent connection badge, cache and update counters, and diagnostics button. Show connection warnings only during interruptions or errors.
+
 ## 1.0.5 - 2026-11-29
 
 - Keep all top map controls reachable in narrow windows using visible scroll

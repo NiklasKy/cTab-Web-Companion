@@ -12,7 +12,10 @@ pub(crate) struct BrowserFrames {
 }
 
 impl BrowserFrames {
-    pub(crate) fn new(envelope: Envelope, sequence: u64) -> Self {
+    pub(crate) fn new(mut envelope: Envelope, sequence: u64) -> Self {
+        if let TacticalMessage::SessionSnapshot(snapshot) = &mut envelope.message {
+            snapshot.terrain.local_source = None;
+        }
         Self {
             pending: VecDeque::from([envelope]),
             sequence,
@@ -130,6 +133,23 @@ fn split_message(message: TacticalMessage) -> Option<(TacticalMessage, TacticalM
 mod tests {
     use super::*;
     use ctab_web_protocol::{MAX_MARKERS, synthetic_snapshot};
+
+    #[test]
+    fn keeps_local_mod_references_out_of_browser_frames() {
+        let mut envelope = synthetic_snapshot();
+        let TacticalMessage::SessionSnapshot(snapshot) = &mut envelope.message else {
+            unreachable!()
+        };
+        snapshot.terrain.local_source = Some(ctab_web_protocol::LocalSource {
+            wrp: r"sample\test.wrp".to_owned(),
+            mod_directory: "@Terrain".to_owned(),
+            workshop_id: "123".to_owned(),
+        });
+        let wire = serde_json::to_string(&envelope).unwrap();
+        assert!(wire.contains("local_source"));
+        let browser = BrowserFrames::new(envelope, 0).next().unwrap().unwrap();
+        assert!(!browser.contains("local_source") && !browser.contains("test.wrp"));
+    }
 
     #[test]
     fn large_reconciled_snapshot_is_bounded_complete_and_followed_by_live_updates() {

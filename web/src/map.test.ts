@@ -6,9 +6,7 @@ import {
   createCtabEntityIcon,
   createOwnPositionIcon,
   entityDisplayCategory,
-  labelCollisionThresholdForZoom,
-  markerLabelPriority,
-  resolveTacticalLabelCollisions,
+  compareMarkerOrder,
   setOwnPositionDirection,
   TacticalMap,
   type TerrainStatus
@@ -200,6 +198,7 @@ describe("tactical map startup", () => {
     map.updatePositions(updated);
 
     expect(element.querySelector(".own-position-core")).toBe(originalCore);
+    expect(element.querySelector<HTMLElement>(".own-position-heading")?.style.transform).toBe("rotate(135deg)");
   });
 
   it("toggles tactical layers without rebuilding the map", () => {
@@ -211,7 +210,7 @@ describe("tactical map startup", () => {
     expect(element.querySelector(".own-position-core")).not.toBeNull();
 
     map.setLayerVisible("entities", false);
-    expect(element.querySelector(".own-position-core")).toBeNull();
+    expect(element.querySelector(".own-position-core")).not.toBeNull();
     map.setLayerVisible("entities", true);
     expect(element.querySelector(".own-position-core")).not.toBeNull();
 
@@ -308,113 +307,6 @@ describe("tactical map startup", () => {
   });
 });
 
-describe("tactical label hierarchy", () => {
-  it("measures all labels before changing collision visibility", () => {
-    const root = document.createElement("div");
-    const labels = Array.from({ length: 3 }, (_, index) => {
-      const label = document.createElement("span");
-      label.dataset.tacticalLabelPriority = "200";
-      label.dataset.tacticalLabelKey = String(index);
-      root.append(label);
-      return label;
-    });
-    for (const label of labels) {
-      vi.spyOn(label, "getBoundingClientRect").mockImplementation(() => {
-        expect(labels.every((item) => !item.classList.contains("tactical-label-collision-hidden"))).toBe(true);
-        return { left: 0, top: 0, right: 100, bottom: 25, width: 100, height: 25, x: 0, y: 0, toJSON: () => ({}) };
-      });
-    }
-    resolveTacticalLabelCollisions(root);
-    expect(labels.filter((label) => label.classList.contains("tactical-label-collision-hidden"))).toHaveLength(2);
-  });
-
-  it("allows more partial label overlap while zoomed out", () => {
-    expect(labelCollisionThresholdForZoom(1))
-      .toBeGreaterThan(labelCollisionThresholdForZoom(6));
-
-    const root = document.createElement("div");
-    const first = document.createElement("span");
-    first.dataset.tacticalLabelPriority = "200";
-    first.dataset.tacticalLabelKey = "first";
-    const second = document.createElement("span");
-    second.dataset.tacticalLabelPriority = "200";
-    second.dataset.tacticalLabelKey = "second";
-    root.append(first, second);
-    vi.spyOn(first, "getBoundingClientRect").mockReturnValue({
-      left: 0, top: 0, right: 100, bottom: 25, width: 100, height: 25,
-      x: 0, y: 0, toJSON: () => ({})
-    } as DOMRect);
-    vi.spyOn(second, "getBoundingClientRect").mockReturnValue({
-      left: 50, top: 0, right: 150, bottom: 25, width: 100, height: 25,
-      x: 50, y: 0, toJSON: () => ({})
-    } as DOMRect);
-
-    resolveTacticalLabelCollisions(root, labelCollisionThresholdForZoom(1));
-
-    expect(second.classList.contains("tactical-label-collision-hidden")).toBe(false);
-  });
-
-  it("prioritizes cTab tactical markers above regular map-marker labels", () => {
-    const marker: TacticalMarker = {
-      id: "marker-1", label: "Marker", kind: "icon", position: { x: 1, y: 2 },
-      direction: 0, color: "ColorWEST", alpha: 1, marker_type: "mil_dot",
-      icon_path: "", overlay_icon_path: "", brush: "Solid", size: { x: 1, y: 1 },
-      polyline: [], channel: 0
-    };
-    expect(markerLabelPriority({ ...marker, marker_type: "ctab_user_original_unknown_none" }))
-      .toBeGreaterThan(markerLabelPriority(marker));
-  });
-
-  it("hides the lower-priority label when two labels overlap", () => {
-    const root = document.createElement("div");
-    const high = document.createElement("span");
-    high.dataset.tacticalLabelPriority = "400";
-    high.dataset.tacticalLabelKey = "group";
-    const lowTooltip = document.createElement("div");
-    lowTooltip.className = "leaflet-tooltip";
-    const low = document.createElement("span");
-    low.dataset.tacticalLabelPriority = "100";
-    low.dataset.tacticalLabelKey = "member";
-    lowTooltip.append(low);
-    root.append(high, lowTooltip);
-    const bounds = {
-      left: 10, top: 10, right: 110, bottom: 35, width: 100, height: 25,
-      x: 10, y: 10, toJSON: () => ({})
-    } as DOMRect;
-    vi.spyOn(high, "getBoundingClientRect").mockReturnValue(bounds);
-    vi.spyOn(lowTooltip, "getBoundingClientRect").mockReturnValue(bounds);
-
-    resolveTacticalLabelCollisions(root);
-
-    expect(high.classList.contains("tactical-label-collision-hidden")).toBe(false);
-    expect(lowTooltip.classList.contains("tactical-label-collision-hidden")).toBe(true);
-  });
-
-  it("keeps labels visible when only a narrow edge overlaps", () => {
-    const root = document.createElement("div");
-    const high = document.createElement("span");
-    high.dataset.tacticalLabelPriority = "400";
-    high.dataset.tacticalLabelKey = "group";
-    const low = document.createElement("span");
-    low.dataset.tacticalLabelPriority = "100";
-    low.dataset.tacticalLabelKey = "member";
-    root.append(high, low);
-    vi.spyOn(high, "getBoundingClientRect").mockReturnValue({
-      left: 10, top: 10, right: 110, bottom: 35, width: 100, height: 25,
-      x: 10, y: 10, toJSON: () => ({})
-    } as DOMRect);
-    vi.spyOn(low, "getBoundingClientRect").mockReturnValue({
-      left: 106, top: 10, right: 206, bottom: 35, width: 100, height: 25,
-      x: 106, y: 10, toJSON: () => ({})
-    } as DOMRect);
-
-    resolveTacticalLabelCollisions(root);
-
-    expect(high.classList.contains("tactical-label-collision-hidden")).toBe(false);
-    expect(low.classList.contains("tactical-label-collision-hidden")).toBe(false);
-  });
-});
-
 describe("Arma marker icons", () => {
   const marker: TacticalMarker = {
     id: "marker-1",
@@ -432,6 +324,14 @@ describe("Arma marker icons", () => {
     polyline: [],
     channel: 0
   };
+
+  it("sorts signed Arma priorities inside the frame and cTab bands", () => {
+    const frame = { ...marker, marker_type: "mts_blu_frameshape", draw_priority: 200 };
+    const high = { ...marker, draw_priority: 2.5 };
+    const low = { ...marker, draw_priority: -0.5 };
+    const ctab = { ...marker, marker_type: "ctab_user_original_unknown_none" };
+    expect([ctab, high, frame, low, marker].sort(compareMarkerOrder)).toEqual([frame, low, marker, high, ctab]);
+  });
 
   it("uses configured canvas sizes for Metis components without shrinking their transparent padding", () => {
     const icon = createArmaMarkerIcon({
@@ -658,20 +558,68 @@ describe("Arma marker icons", () => {
 });
 
 describe("own-position marker", () => {
-  it("renders only a compact own-position core", () => {
+  it("renders a compact own-position core with a normalized heading", () => {
     const icon = createOwnPositionIcon(450);
     const root = icon.options.html as HTMLElement;
 
     expect(icon.options.iconSize).toEqual([36, 36]);
     expect(root.querySelector(".own-position-core")).not.toBeNull();
     expect(root.querySelector(".own-position-ring")).toBeNull();
-    expect(root.querySelector(".own-position-pointer")).toBeNull();
+    expect(root.querySelector<HTMLElement>(".own-position-heading")?.style.transform).toBe("rotate(90deg)");
   });
 
   it("normalizes cTab symbol rotation", () => {
     const symbol = document.createElement("span");
     setOwnPositionDirection(symbol, -45);
     expect(symbol.style.transform).toBe("rotate(315deg)");
+  });
+});
+
+describe("terrain source selection", () => {
+  it("requests local tiles for the active terrain when Atlas does not list it", async () => {
+    const request = vi.fn(async (url: string) => url.endsWith("/local/metadata")
+      ? Response.json({ world_name: "Altis", size_in_meters: 30720, max_zoom: 7 })
+      : new Response("", { status: 404 }));
+    vi.stubGlobal("fetch", request);
+    const element = document.createElement("div");
+    document.body.append(element);
+    const statuses: TerrainStatus[] = [];
+    const map = new TacticalMap(element, "a".repeat(64), status => statuses.push(status));
+    map.render(snapshot);
+    await vi.waitFor(() => expect(statuses.at(-1)?.kind).toBe("ready"));
+    expect(request.mock.calls.map(([url]) => url.split("/Altis/")[1])).toEqual(["metadata", "local/metadata"]);
+    expect(statuses.at(-1)?.message).toContain("local satellite");
+  });
+
+  it("does not render a local texture with the wrong world size", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+      world_name: "Altis", size_in_meters: 8192, max_zoom: 5
+    })));
+    const element = document.createElement("div");
+    document.body.append(element);
+    const statuses: TerrainStatus[] = [];
+    new TacticalMap(element, "a".repeat(64), status => statuses.push(status)).render(snapshot);
+    await vi.waitFor(() => expect(statuses.at(-1)?.kind).toBe("fallback"));
+    expect(element.querySelector(".leaflet-tile")).toBeNull();
+  });
+
+  it("discards a late fallback when the map is unequipped", async () => {
+    let finish!: (value: Response) => void;
+    const local = new Promise<Response>(resolve => { finish = resolve; });
+    const request = vi.fn(async (url: string) => url.endsWith("/local/metadata")
+      ? local : new Response("", { status: 404 }));
+    vi.stubGlobal("fetch", request);
+    const element = document.createElement("div");
+    document.body.append(element);
+    const statuses: TerrainStatus[] = [];
+    const map = new TacticalMap(element, "a".repeat(64), status => statuses.push(status));
+    map.render(snapshot);
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+    map.render({ ...snapshot, capabilities: { map: false, own_position: true, bft: false } });
+    finish(Response.json({ world_name: "Altis", size_in_meters: 30720, max_zoom: 7 }));
+    await new Promise(resolve => setTimeout(resolve, 5));
+    expect(statuses.at(-1)?.message).toContain("GPS");
+    expect(element.querySelector(".leaflet-tile")).toBeNull();
   });
 });
 
