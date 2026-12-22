@@ -77,7 +77,8 @@ screenshots or RPT logs when relevant.
 
 ## Developer Validation
 
-Run the frontend build before Rust commands because the production web assets are embedded in the companion executable:
+Use Node.js 22.13+ on the 22.x line or Node.js 24 LTS for the frontend tests.
+Build the frontend before running Rust commands because the companion executable embeds the production web assets.
 
 ```powershell
 npm ci
