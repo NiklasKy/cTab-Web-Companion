@@ -1,6 +1,6 @@
 //! Render the active world's satellite layer directly from local Arma archives.
 //! No extracted assets, virtual paths or client-supplied filenames reach HTTP.
-use crate::marker_icons::{MarkerIconService, PboEntry, decode_mip, read_pbo_table};
+use crate::marker_icons::{MarkerIconService, PboEntry, PboLocation, decode_mip, read_pbo_table};
 use ctab_web_protocol::TerrainInfo;
 use image::{ExtendedColorType, ImageEncoder, RgbImage, RgbaImage, codecs::png::PngEncoder};
 use std::collections::HashMap;
@@ -13,6 +13,8 @@ use tokio::sync::{Mutex, Semaphore};
 const TILE: u32 = 256;
 const MAX_AXIS: u32 = 128;
 const MAX_MATERIAL: usize = 32 * 1024;
+const MAX_LAYER_REFERENCE: usize = 512;
+const MAX_WORLD_SCAN: usize = 64 * 1024 * 1024;
 type Cell = (u32, u32);
 
 #[derive(Clone, Debug)]
@@ -55,6 +57,36 @@ impl Asset {
         } else {
             Material::parse(&bytes)
         }
+    }
+
+    // Older worlds can place materials in a separate archive. Verify a real
+    // material reference in the WRP before using its sibling's satellite data.
+    fn references_layer(&self, layers: &str) -> Option<bool> {
+        let prefix = format!("{layers}p_000-000_");
+        let mut end = (self.entry.size as usize).min(MAX_WORLD_SCAN);
+        while end >= prefix.len() {
+            let start = end.saturating_sub(1024 * 1024);
+            let mut chunk = self.read(start, end - start)?;
+            chunk.make_ascii_lowercase();
+            // Require both string boundaries. A substring in another mod's
+            // virtual directory must not qualify the sibling archive.
+            if chunk
+                .split_inclusive(|&byte| byte == 0)
+                .skip(1)
+                .any(|path| {
+                    path.len() <= MAX_LAYER_REFERENCE
+                        && path.starts_with(prefix.as_bytes())
+                        && path.ends_with(b".rvmat\0")
+                })
+            {
+                return Some(true);
+            }
+            if start == 0 {
+                break;
+            }
+            end = start + MAX_LAYER_REFERENCE;
+        }
+        Some(false)
     }
 
     // Read just the mip needed for the current zoom. A full-size Altis mosaic
@@ -166,14 +198,20 @@ impl Material {
         }
         let start = find(bytes, b"texture\0")? + 8;
         let path = bytes.get(start..)?.split(|b| *b == 0).next()?;
-        if path.len() > 512 {
+        if path.len() > MAX_LAYER_REFERENCE {
             return None;
         }
-        let texture = std::str::from_utf8(path)
+        let mut texture = std::str::from_utf8(path)
             .ok()?
             .trim_start_matches(['\\', '/'])
             .replace('/', "\\")
             .to_ascii_lowercase();
+        // Some binarized materials retain the source PNG extension even
+        // though the corresponding satellite image was packed as a PAA.
+        if texture.ends_with("_lco.png") {
+            texture.truncate(texture.len() - 3);
+            texture.push_str("paa");
+        }
         let coords = bytes.get(find(bytes, b"uvSource\0worldPos\0")?..)?;
         let transform = coords.get(find(coords, b"uvTransform\0")?..)?;
         let vector = |key: &[u8]| -> Option<[f64; 3]> {
@@ -269,46 +307,90 @@ pub(crate) struct Satellite {
     cells: HashMap<Cell, Asset>,
 }
 
+#[derive(Default)]
+struct LayerFiles {
+    materials: HashMap<Cell, Asset>,
+    images: HashMap<String, Asset>,
+}
+
+impl LayerFiles {
+    fn add(&mut self, layers: &str, name: String, asset: Asset) {
+        if name.starts_with(layers) {
+            if let Some(key) = material_cell(&name) {
+                self.materials.entry(key).or_insert(asset);
+            } else if name.ends_with("_lco.paa") {
+                self.images.insert(name, asset);
+            }
+        } else if name == "a3\\map_data\\tiled_s_co.paa" {
+            self.images.insert(name, asset);
+        }
+    }
+}
+
+fn archive_entries(
+    archive: &PboLocation,
+    remaining: &mut usize,
+) -> Option<impl Iterator<Item = (String, Asset)>> {
+    let table = read_pbo_table(&archive.path).ok()?;
+    *remaining = remaining.checked_sub(table.len())?;
+    let file = Arc::new(File::open(&archive.path).ok()?);
+    Some(table.into_iter().map(move |(relative, entry)| {
+        let name = format!("{}\\{relative}", archive.prefix);
+        (
+            name,
+            Asset {
+                file: file.clone(),
+                entry,
+            },
+        )
+    }))
+}
+
 impl Satellite {
     fn load(files: &MarkerIconService, info: &TerrainInfo) -> Option<Self> {
-        let (wrp, archives) = files.terrain_archives(info.local_source.as_ref()?)?;
+        let (wrp, archives) = files.terrain_index(info.local_source.as_ref()?)?;
         let size = info.world_size;
         let folder = wrp.rsplit_once('\\')?.0;
         let layers = format!("{folder}\\data\\layers\\");
-        let mut materials = HashMap::new();
-        let mut images = HashMap::new();
-        let mut found_world = false;
+        let mut sources = LayerFiles::default();
+        let mut world = None;
         let mut remaining = 200_000usize;
-        for archive in archives {
-            let table = read_pbo_table(&archive.path).ok()?;
-            remaining = remaining.checked_sub(table.len())?;
-            let file = Arc::new(File::open(&archive.path).ok()?);
-            for (relative, entry) in table {
-                let name = format!("{}\\{relative}", archive.prefix);
-                let asset = Asset {
-                    file: file.clone(),
-                    entry,
-                };
+        let world_dir = format!("{folder}\\");
+        for archive in archives.iter().filter(|archive| {
+            let prefix = format!("{}\\", archive.prefix);
+            world_dir.starts_with(&prefix)
+                || prefix.starts_with(&world_dir)
+                || (wrp.starts_with("a3\\") && archive.prefix == "a3\\map_data")
+        }) {
+            for (name, asset) in archive_entries(archive, &mut remaining)? {
                 if name == wrp {
-                    if found_world || entry.compressed || !world_matches(&asset.read(0, 32)?, size)
+                    if world.is_some()
+                        || asset.entry.compressed
+                        || !world_matches(&asset.read(0, 32)?, size)
                     {
                         return None;
                     }
-                    found_world = true;
-                } else if name.starts_with(&layers) {
-                    if let Some(key) = material_cell(&name) {
-                        materials.entry(key).or_insert(asset);
-                    } else if name.ends_with("_lco.paa") {
-                        images.insert(name, asset);
-                    }
-                } else if name == "a3\\map_data\\tiled_s_co.paa" {
-                    images.insert(name, asset);
+                    world = Some((archive, asset));
+                } else {
+                    sources.add(&layers, name, asset);
                 }
             }
         }
-        if !found_world {
-            return None;
+        let (owner, world) = world?;
+        if sources.materials.is_empty() {
+            let prefix = format!("{}_textures", folder.strip_suffix("_world")?);
+            let layers = format!("{prefix}\\layers\\");
+            let sibling = archives.iter().find(|archive| {
+                archive.prefix == prefix && archive.path.parent() == owner.path.parent()
+            })?;
+            if !world.references_layer(&layers)? {
+                return None;
+            }
+            for (name, asset) in archive_entries(sibling, &mut remaining)? {
+                sources.add(&layers, name, asset);
+            }
         }
+        let LayerFiles { materials, images } = sources;
         let layout = Layout::new(&materials.get(&(0, 0))?.material()?, size)?;
         let mut cells = HashMap::new();
         for row in 0..layout.count {
@@ -375,17 +457,23 @@ impl Satellite {
 }
 
 fn world_matches(header: &[u8], size: f64) -> bool {
-    if !header.starts_with(b"OPRW") || !matches!(u32_at(header, 4), Some(25..=30)) {
+    if !header.starts_with(b"OPRW") {
         return false;
     }
-    let Some(width) = u32_at(header, 12) else {
+    // Version 24 predates the extra 32-bit field before the grid dimensions.
+    let offset = match u32_at(header, 4) {
+        Some(24) => 8,
+        Some(25..=30) => 12,
+        _ => return false,
+    };
+    let Some(width) = u32_at(header, offset) else {
         return false;
     };
-    let Some(cell) = u32_at(header, 28).map(f32::from_bits) else {
+    let Some(cell) = u32_at(header, offset + 16).map(f32::from_bits) else {
         return false;
     };
     size > 0.0
-        && u32_at(header, 16) == Some(width)
+        && u32_at(header, offset + 4) == Some(width)
         && (f64::from(width) * f64::from(cell) - size).abs() < 0.01
 }
 
@@ -478,6 +566,90 @@ mod tests {
             Some(b"AAAA".to_vec())
         );
         assert!(material_cell("p_128-000_a.rvmat").is_none());
+    }
+
+    #[test]
+    fn validates_grid_dimensions_at_the_offset_for_each_world_version() {
+        for (version, offset) in [(24u32, 8), (25, 12), (30, 12)] {
+            let mut header = [0u8; 32];
+            header[..4].copy_from_slice(b"OPRW");
+            header[4..8].copy_from_slice(&version.to_le_bytes());
+            header[offset..offset + 4].copy_from_slice(&512u32.to_le_bytes());
+            header[offset + 4..offset + 8].copy_from_slice(&512u32.to_le_bytes());
+            header[offset + 16..offset + 20].copy_from_slice(&40f32.to_le_bytes());
+            assert!(world_matches(&header, 20480.0));
+            assert!(!world_matches(&header, 20481.0));
+            assert!(!world_matches(&header[..offset + 19], 20480.0));
+            header[offset + 4] = 1;
+            assert!(!world_matches(&header, 20480.0));
+        }
+    }
+
+    #[test]
+    fn verifies_complete_layer_references_across_chunk_boundaries() {
+        use std::io::Write;
+        let mut file = tempfile::tempfile().unwrap();
+        let mut data = b"OPRW\0extra\\wrong\\layers\\p_000-000_a.rvmat\0".to_vec();
+        data.extend_from_slice(b"other\\layers\\p_000-000_a.rvmat.bak\0");
+        let boundary = data.len() + 10;
+        data.extend_from_slice(b"Snow_Textures\\Layers\\P_000-000_L00.rvmat\0");
+        data.resize(boundary + 1024 * 1024, 0);
+        file.write_all(&data).unwrap();
+        let world = Asset {
+            file: Arc::new(file),
+            entry: PboEntry {
+                offset: 0,
+                size: data.len() as u32,
+                original: 0,
+                compressed: false,
+            },
+        };
+        assert_eq!(
+            world.references_layer("snow_textures\\layers\\"),
+            Some(true)
+        );
+        assert_eq!(world.references_layer("wrong\\layers\\"), Some(false));
+        assert_eq!(world.references_layer("other\\layers\\"), Some(false));
+    }
+
+    #[test]
+    #[ignore = "requires installed Arma and AORAKI3"]
+    fn renders_installed_aoraki_snow() {
+        let files =
+            MarkerIconService::new(Some(std::env::var_os("CTAB_ARMA_ROOT").unwrap().into()))
+                .unwrap();
+        let mut info = TerrainInfo {
+            world_name: "usec_aoraki".into(),
+            display_name: "Aoraki (Snow)".into(),
+            world_size: 20480.0,
+            local_source: Some(LocalSource {
+                wrp: r"\usec_aoraki_world\usec_aoraki.wrp".into(),
+                mod_directory: "@AORAKI3".into(),
+                workshop_id: "1270377051".into(),
+            }),
+            grid: None,
+        };
+        let map = Satellite::load(&files, &info).expect("Aoraki satellite");
+        assert_eq!(map.max_zoom, 7);
+        assert_eq!(map.cells.len(), 43 * 43);
+        assert_eq!(map.layout.sample(0.0), (0, 16.0 / 512.0));
+        assert_eq!(map.layout.sample(480.0), (1, 16.0 / 512.0));
+        assert_eq!(map.layout.sample(20479.0), (42, 335.0 / 512.0));
+        for (z, x, y) in [(0, 0, 0), (7, 0, 0), (7, 63, 64), (7, 127, 127)] {
+            let png = map.tile(z, x, y).expect("Aoraki tile");
+            let image = image::load_from_memory(&png).unwrap().to_rgb8();
+            assert_eq!(image.dimensions(), (TILE, TILE));
+            if z == 0 {
+                assert!(image.pixels().any(|pixel| pixel != image.get_pixel(0, 0)));
+            }
+        }
+        info.world_size = 20000.0;
+        assert!(Satellite::load(&files, &info).is_none());
+        info.world_size = 20480.0;
+        let source = info.local_source.as_mut().unwrap();
+        source.mod_directory = "@cTab".into();
+        source.workshop_id = "871504836".into();
+        assert!(Satellite::load(&files, &info).is_none());
     }
 
     #[test]

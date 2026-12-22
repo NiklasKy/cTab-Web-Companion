@@ -9,6 +9,12 @@ export function entityDisplayCategory(entity: TacticalEntity): "group" | "vehicl
   return entity.id.includes("-group:") ? "group" : "member";
 }
 
+export function displayOverlayPath(source: TacticalEntity | TacticalMarker): string {
+  // cTab uses a vehicle's second icon as an alternative for the aircraft TAD.
+  // Only group sizes and marker modifiers are composited on the normal map.
+  return source.kind === "bft_vehicle" ? "" : source.overlay_icon_path;
+}
+
 export function markerCategory(marker: TacticalMarker): ContactKind {
   if (marker.kind !== "icon") return "area";
   if (marker.marker_type.startsWith("ctab_user_")) return "ctab";
@@ -143,6 +149,11 @@ function stackBadge({ symbol, members }: Placement): string {
 
 function symbolBox({ symbol, badge }: Placement): Box {
   const { x, y, radiusX, radiusY } = symbol;
+  if (badge && (symbol.kind === "arma" || symbol.kind === "ctab")) {
+    // Marker counts sit below and left of the anchor, opposite unit counts.
+    const left = Math.max(radiusX, 16 + 7 * badge.length);
+    return { x: x - left, y: y - radiusY, width: left + radiusX, height: radiusY + Math.max(radiusY, 30) };
+  }
   // Include the full monospace count, padding and offset of the stack button.
   const player = symbol.kind === "player";
   const right = badge ? Math.max(radiusX, (player ? 16 : 12) + 7 * badge.length) : radiusX;
@@ -153,11 +164,17 @@ function symbolBox({ symbol, badge }: Placement): Box {
   };
 }
 
+// Keep the stacking threshold independent of the larger label and click boxes.
+// The same physical separation should reveal more contacts as the map zooms in.
+const stackRadius: Record<Detail, number> = { overview: 10, mixed: 8, close: 6 };
+
 export function layoutContacts(
   contacts: Contact[], viewport: Box, obstacles: Box[], mode: DisplayMode, detail: Detail,
   selected: string | null
 ): Placement[] {
-  const anchors = new ScreenIndex<Placement>();
+  const units = new ScreenIndex<Placement>();
+  const markers = new ScreenIndex<Placement>();
+  const radius = stackRadius[detail];
   const occupied = new ScreenIndex<Box>();
   const reserve = (box: Box): void => occupied.add(box, box);
   obstacles.forEach(reserve);
@@ -166,16 +183,18 @@ export function layoutContacts(
   const sorted = [...contacts].sort((a, b) => rank(b, mode, detail) - rank(a, mode, detail)
     || b.priority - a.priority || a.key.localeCompare(b.key));
   for (const c of sorted) {
-    // Metis overlays are parts of one graphic and must never absorb one another.
-    const stackable = c.kind !== "metis" && c.kind !== "area";
-    const nearby = stackable && anchors.find({ x: c.x - 24, y: c.y - 24, width: 48, height: 48 },
-      ({ symbol }) => Math.hypot(symbol.x - c.x, symbol.y - c.y) < 24);
+    // An objective on a squad's position must never count as another unit.
+    // Metis components and area labels remain independent.
+    const anchors = c.kind === "metis" || c.kind === "area" ? null
+      : c.kind === "arma" || c.kind === "ctab" ? markers : units;
+    const nearby = anchors?.find({ x: c.x - radius, y: c.y - radius, width: 2 * radius, height: 2 * radius },
+      ({ symbol }) => Math.hypot(symbol.x - c.x, symbol.y - c.y) < radius);
     if (nearby) {
       nearby.members.push(c);
     } else {
       const group = { symbol: c, members: [c], focus: c, badge: "" };
       groups.push(group);
-      if (stackable) anchors.add({ x: c.x, y: c.y, width: 0, height: 0 }, group);
+      anchors?.add({ x: c.x, y: c.y, width: 0, height: 0 }, group);
     }
   }
   for (const group of groups) {

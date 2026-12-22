@@ -1,6 +1,6 @@
 import L from "leaflet";
 import {
-  detailForScale, entityDisplayCategory, layoutContacts, markerCategory, metisTextBounds,
+  detailForScale, displayOverlayPath, entityDisplayCategory, layoutContacts, markerCategory, metisTextBounds,
   type Box, type Contact, type ContactKind, type DisplayMode
 } from "./bft-layout";
 import type { Point2, SessionSnapshot, TacticalEntity, TacticalMarker } from "./protocol";
@@ -43,6 +43,7 @@ export class BftDisplay {
   mode: DisplayMode = "Adaptive";
   #selected: string | null = null;
   readonly #cycles = new Map<string, string[]>();
+  readonly #buttonKeys = new WeakMap<HTMLButtonElement, string>();
 
   constructor(
     private readonly refresh: () => void,
@@ -62,18 +63,43 @@ export class BftDisplay {
     this.select(keys.length === 1 && index === 0 ? null : keys[(index + 1) % keys.length]!);
   }
 
+  // A 30 px hit area can span several independent symbols. Honor a direct
+  // badge click, otherwise pick the closest center under the pointer.
+  #pointerTarget(event: MouseEvent, fallback: string): string {
+    if (!event.detail) return fallback;
+    const { clientX: x, clientY: y } = event;
+    let best = fallback, distance = Infinity;
+    for (const button of document.elementsFromPoint(x, y)) {
+      if (!(button instanceof HTMLButtonElement)) continue;
+      const key = this.#buttonKeys.get(button);
+      if (!key || !button.parentElement) continue;
+      if (button.textContent) {
+        const badge = button.getBoundingClientRect();
+        if (x >= badge.left && x < badge.right && y >= badge.top && y < badge.bottom) return key;
+      }
+      const box = button.parentElement.getBoundingClientRect();
+      const d = Math.hypot(x - box.left - box.width / 2, y - box.top - box.height / 2);
+      if (d < distance) {
+        distance = d;
+        best = key;
+      }
+    }
+    return best;
+  }
+
   attachButton(root: HTMLElement, key: string, label: string): void {
     // Limit the hit area to the symbol. Leaflet div icons can have a wide label
     // canvas, and capturing it would prevent dragging the map next to a contact.
     const button = document.createElement("button");
     button.type = "button";
     button.className = "contact-button";
+    this.#buttonKeys.set(button, key);
     button.setAttribute("aria-label", "Select " + label);
     button.title = label;
     L.DomEvent.disableClickPropagation(button);
     button.addEventListener("click", event => {
       event.stopPropagation();
-      this.next(key);
+      this.next(this.#pointerTarget(event, key));
     });
     root.append(button);
   }
@@ -113,7 +139,7 @@ export class BftDisplay {
       if (!anchor) return;
       const point = map.latLngToContainerPoint(anchor);
       const onScreen = point.x >= 0 && point.x <= viewport.width && point.y >= 0 && point.y <= viewport.height;
-      const radius = kind === "player" ? 20 : source.overlay_icon_path ? 22 : 14;
+      const radius = kind === "player" ? 20 : displayOverlayPath(source) ? 22 : 14;
       // Metis reserves a central frame plus separate rows of offset characters.
       // The texture uses object-fit: contain inside the full transparent canvas.
       const halfWidth = (host?.offsetWidth ?? 0) / 2;
@@ -143,11 +169,11 @@ export class BftDisplay {
     const groups = layoutContacts(contacts, {
       x: 0, y: 0, width: viewport.width, height: viewport.height
     }, obstacles, this.mode, detail, this.#selected);
-    const symbols = new Map<string, string>();
+    const badges = new Map<string, string>();
     const labels = new Map<string, Box>();
     this.#cycles.clear();
     for (const group of groups) {
-      symbols.set(group.symbol.key, group.badge);
+      badges.set(group.symbol.key, group.badge);
       const keys = group.members.map(c => c.key);
       for (const key of keys) this.#cycles.set(key, keys);
       if (group.label) labels.set(group.focus.key, group.label);
@@ -158,7 +184,7 @@ export class BftDisplay {
     let activeButton: HTMLButtonElement | null = null;
     for (const [key, { host, label, button, contact }] of visuals) {
       const keys = this.#cycles.get(key);
-      const collapsed = !!keys && !symbols.has(key);
+      const collapsed = !!keys && !badges.has(key);
       const selected = this.#selected === key;
       const active = selected || (contact.kind === "player" && !!this.#selected && !!keys?.includes(this.#selected));
       host?.classList.toggle("contact-stacked", collapsed);
@@ -166,11 +192,13 @@ export class BftDisplay {
       if (button) {
         if (button === focused && collapsed) transferFocus = true;
         if (active && !collapsed) activeButton = button;
-        const badge = symbols.get(key) ?? "";
+        const badge = badges.get(key) ?? "";
         if (button.textContent !== badge) {
           button.textContent = badge;
-          if (badge) button.setAttribute("aria-description", keys?.length + " stacked contacts. Select to cycle.");
-          else button.removeAttribute("aria-description");
+          if (badge) {
+            const type = contact.kind === "arma" || contact.kind === "ctab" ? "markers" : "units";
+            button.setAttribute("aria-description", keys?.length + " stacked " + type + ". Select to cycle.");
+          } else button.removeAttribute("aria-description");
         }
         const tabIndex = !collapsed && keys ? 0 : -1;
         if (button.tabIndex !== tabIndex) button.tabIndex = tabIndex;

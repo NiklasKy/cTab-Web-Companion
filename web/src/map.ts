@@ -1,6 +1,6 @@
 import L from "leaflet";
 import { BftDisplay, type Selection } from "./bft-display";
-import { entityDisplayCategory, markerCategory, type DisplayMode } from "./bft-layout";
+import { displayOverlayPath, entityDisplayCategory, markerCategory, type DisplayMode } from "./bft-layout";
 export { entityDisplayCategory } from "./bft-layout";
 import { gridLines, terrainAxes } from "./grid";
 import { markerBrushFillOpacity, resolveMarkerColor } from "./marker-style";
@@ -645,6 +645,12 @@ export class TacticalMap {
       label.dataset.tacticalLabelKey = marker.id;
       if (marker.kind !== "icon") {
         this.#display.attachButton(label, "marker:" + marker.id, marker.label);
+      } else {
+        // A unit can cover the marker center. Its visible label remains a
+        // pointer target, with keyboard selection provided by the icon button.
+        L.DomEvent.disableClickPropagation(label);
+        label.addEventListener("click", () => this.#display.next("marker:" + marker.id));
+        label.classList.add("marker-name-action");
       }
       layer.bindTooltip(label, {
         permanent: true,
@@ -704,8 +710,9 @@ export function createCtabEntityIcon(entity: TacticalEntity, sessionToken: strin
   setOwnPositionDirection(primary, entity.direction);
   root.append(primary);
 
-  if (entity.overlay_icon_path.length > 0) {
-    const overlay = createCtabIconLayer(entity, sessionToken, "overlay", entity.overlay_icon_path);
+  const overlayPath = displayOverlayPath(entity);
+  if (overlayPath) {
+    const overlay = createCtabIconLayer(entity, sessionToken, "overlay", overlayPath);
     overlay.classList.add("ctab-bft-overlay");
     root.append(overlay);
   }
@@ -992,7 +999,7 @@ function entityVisualSignature(entity: TacticalEntity): string {
     entity.side,
     entity.color,
     entity.icon_path,
-    entity.overlay_icon_path
+    displayOverlayPath(entity)
   ].join("\u0000");
 }
 

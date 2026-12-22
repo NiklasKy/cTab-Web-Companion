@@ -5,7 +5,7 @@ import { addSharingControl } from "./sharing";
 import { openViewer } from "./viewer";
 import { connectTacticalStream } from "./connection";
 import { applyEnvelope, type LiveState } from "./live-state";
-import { sortTacticalEntitiesByLabel } from "./panel";
+import { buildUnitRoster } from "./panel";
 import { resolveMarkerColor } from "./marker-style";
 import type { DisplayMode } from "./bft-layout";
 import { distanceTo, type Selection } from "./bft-display";
@@ -62,6 +62,7 @@ for (const name of modes) {
 const panelButton = toggleButton("Unit panel", false);
 panelButton.setAttribute("aria-controls", "unit-panel");
 const unitLayerButton = toggleButton("Units", true);
+unitLayerButton.title = "All tracked squad members, groups and vehicles, including AI";
 const unitLayerCount = appendText(unitLayerButton, "span", "0", "control-count");
 const markerLayerButton = toggleButton("Markers", true);
 const markerLayerCount = appendText(markerLayerButton, "span", "0", "control-count");
@@ -96,6 +97,7 @@ const unitSection = document.createElement("section");
 unitSection.className = "unit-section";
 const unitSectionHeader = document.createElement("div");
 unitSectionHeader.className = "panel-section-header";
+unitSectionHeader.title = "Each tracked squadmate, group or vehicle with a player counts once";
 appendText(unitSectionHeader, "span", "PLAYER UNITS", "section-label");
 const unitCount = appendText(unitSectionHeader, "strong", "0", "unit-count");
 const feed = document.createElement("div");
@@ -258,6 +260,12 @@ function renderSnapshot(snapshot: SessionSnapshot): void {
   renderPanel(snapshot);
 }
 
+const unitSections = {
+  member: { title: "Squad", type: "SQUAD MEMBER" },
+  group: { title: "Groups", type: "FRIENDLY GROUP" },
+  vehicle: { title: "Vehicles", type: "VEHICLE" }
+};
+
 function renderPanel(snapshot: SessionSnapshot): void {
   unitInventorySize = snapshot.entities.length;
   replaceText(missionName, snapshot.mission_name);
@@ -265,21 +273,21 @@ function renderPanel(snapshot: SessionSnapshot): void {
   replaceText(terrainName, `${snapshot.terrain.display_name} · ${Math.round(snapshot.terrain.world_size / 1_000)} km`);
   replaceText(editionStatus.value, editionLabel(snapshot.ctab_edition));
   replaceText(terrainStatusItem.value, snapshot.terrain.display_name);
-  const friendlyEntities = sortTacticalEntitiesByLabel(snapshot.entities.filter(isPanelEntity))
-    .sort((left, right) => Number(left.kind === "bft_vehicle") - Number(right.kind === "bft_vehicle"));
-  replaceText(unitCount, String(friendlyEntities.length));
-  replaceText(unitLayerCount, String(snapshot.entities.filter((entity) => entityDisplayCategory(entity) !== "member").length));
+  const { members, playerUnits, total } = buildUnitRoster(snapshot.entities);
+  replaceText(unitCount, String(playerUnits.length));
+  replaceText(unitLayerCount, String(total));
   replaceText(markerLayerCount, String(snapshot.markers.length));
   const focused = document.activeElement;
   const previous = focused instanceof HTMLElement ? focused.dataset.unitId : undefined;
+  const focusList = squad.contains(focused) ? squad : feed;
   feed.replaceChildren();
   squad.replaceChildren();
   ranges.clear();
   let section = "";
-  for (const entity of friendlyEntities.slice(0, 200)) {
-    const group = entity.kind === "bft_vehicle" ? "Vehicles" : "Groups";
-    if (group !== section) {
-      section = group;
+  for (const entity of playerUnits.slice(0, 200)) {
+    const { title, type } = unitSections[entityDisplayCategory(entity)];
+    if (title !== section) {
+      section = title;
       appendText(feed, "strong", section, "section-label unit-heading");
     }
     const row = unitButton(entity.id, entity.label);
@@ -298,14 +306,12 @@ function renderPanel(snapshot: SessionSnapshot): void {
     const copy = document.createElement("span");
     copy.className = "unit-row-copy";
     appendText(copy, "strong", entity.label);
-    appendText(copy, "span", entity.kind === "bft_vehicle" ? "VEHICLE" : "FRIENDLY GROUP", "unit-type");
+    appendText(copy, "span", type, "unit-type");
     const distance = appendText(row, "span", "", "unit-range");
     ranges.set(entity.id, distance);
     row.prepend(iconCell, copy);
     feed.append(row);
   }
-  const members = sortTacticalEntitiesByLabel(snapshot.entities.filter(entity =>
-    entity.kind === "bft_unit" && entityDisplayCategory(entity) === "member" && entity.is_ai !== true));
   for (const member of members) {
     const button = unitButton(member.id, member.label);
     button.className = "action-button";
@@ -316,14 +322,14 @@ function renderPanel(snapshot: SessionSnapshot): void {
   updateDistances(snapshot);
   updateSquadStrip();
   if (previous !== undefined) {
-    Array.from(body.querySelectorAll<HTMLButtonElement>("[data-unit-id]"))
+    Array.from(focusList.querySelectorAll<HTMLButtonElement>("[data-unit-id]"))
       .find(button => button.dataset.unitId === previous)?.focus({ preventScroll: true });
   }
-  if (friendlyEntities.length > 200) {
+  if (playerUnits.length > 200) {
     appendText(feed, "span", "Additional friendly units remain visible on the map.", "empty-state");
-  } else if (friendlyEntities.length === 0) {
+  } else if (playerUnits.length === 0) {
     const message = snapshot.capabilities.bft
-      ? "No player groups or vehicles are currently available."
+      ? "No squad members, groups or vehicles with players are currently tracked."
       : "Equip a supported cTab device to display friendly units.";
     appendText(feed, "span", message, "empty-state");
   }
@@ -383,10 +389,6 @@ function renderSelection(selection: Selection | null): void {
     const next = `Next · ${selection.index}/${selection.count}`;
     if (nextButton.textContent !== next) replaceText(nextButton, next);
   }
-}
-
-function isPanelEntity(entity: SessionSnapshot["entities"][number]): boolean {
-  return entity.is_ai !== true && entityDisplayCategory(entity) !== "member";
 }
 
 function renderTerrainStatus(terrainStatus: TerrainStatus): void {

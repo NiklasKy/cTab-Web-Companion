@@ -2,6 +2,18 @@
 
 All notable changes to cTab Web Companion are documented in this file.
 
+## Unreleased
+
+- Keep the player arrow and BFT icons at their normal size at every zoom level, even when units are close together.
+
+## 1.0.7 - 2026-12-20
+
+- Load Aoraki (Snow) from the installed AORAKI3 mod when Atlas has no matching map. Support older world files with a separate satellite texture archive.
+- Include tracked human squadmates in the unit panel and count every BFT contact except your own position in the Units toolbar.
+- Keep nearby units separate at more zoom levels. Blue counts show additional units and gold counts show additional map markers.
+- Select closely spaced units by clicking near their centers. Click a marker name to inspect it even when a unit covers its icon.
+- Show one cTab aircraft symbol on the map and in the unit panel. The separate air contact symbol belongs to the aircraft display.
+
 ## 1.0.6 - 2026-12-18
 
 - View the map on a second device over a private LAN. Pair with a QR code or a 12-character code. There is no countdown, and each pairing generates a fresh code.

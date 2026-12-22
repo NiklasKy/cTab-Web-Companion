@@ -89,6 +89,36 @@ describe("BFT layout", () => {
     expect(group.label).toBeDefined();
   });
 
+  it.each(["overview", "mixed", "close"] as const)("only stacks nearly coincident units at %s detail", detail => {
+    const radius = { overview: 10, mixed: 8, close: 6 }[detail];
+    const input = [contact("player", 64), contact("member", 64 - radius + 1), contact("group", 64 + radius)];
+    const placements = layoutContacts(input, viewport, [], "Adaptive", detail, null);
+    expect(placements.map(p => [p.symbol.kind, p.badge])).toEqual([["player", "+1"], ["group", ""]]);
+    const diagonal = [contact("vehicle", 64), contact("member", 64 + radius - 1, 250 + radius - 1)];
+    expect(layoutContacts(diagonal, viewport, [], "Command", detail, null)).toHaveLength(2);
+  });
+
+  it("separates six neighbors from the player at the 100 m scale and keeps their true positions", () => {
+    const neighbors = Array.from({ length: 6 }, (_, i) => {
+      const angle = Math.PI * i / 3;
+      return contact("member", 400 + Math.round(14 * Math.cos(angle)), 250 + Math.round(14 * Math.sin(angle)), "m" + i);
+    });
+    const input = [contact("player"), ...neighbors];
+    const items = layoutContacts(input, viewport, [], "Adaptive", detailForScale(0.5), null);
+    expect(items.map(item => item.symbol)).toEqual(input);
+    expect(items.every(item => !item.badge)).toBe(true);
+  });
+
+  it("keeps objectives and cTab points out of unit badges and selection cycles", () => {
+    const input = [contact("player"), contact("group"), contact("arma"), contact("ctab")];
+    const items = layoutContacts(input, viewport, [], "Adaptive", "overview", "group");
+    expect(items.map(item => item.members.map(c => c.kind))).toEqual([["player", "group"], ["ctab", "arma"]]);
+    expect(items.map(item => item.badge)).toEqual(["+1", "+1"]);
+    expect(items.every(item => item.label)).toBe(true);
+    const single = layoutContacts([contact("member"), contact("arma")], viewport, [], "Squad", "mixed", null);
+    expect(single.map(item => item.badge)).toEqual(["", ""]);
+  });
+
   it("reserves label space for the full mixed stack count and identifies hidden AI", () => {
     const input = [contact("group"), contact("vehicle"), { ...contact("member"), ai: true }];
     const result = layoutContacts(input, viewport, [], "Command", "mixed", null)[0]!;

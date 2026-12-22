@@ -4,7 +4,7 @@ cTab Web Companion is a read-only Arma 3 client mod that mirrors cTab and regula
 
 ## Status
 
-Version 1.0.6 supports original cTab 2.2.2.1, cTab Devastator Edition 2.3.0.0, and the cTab provider integrated into the 60th Solar Detachment AuxMod through one shared read-only adapter contract. It includes lifecycle heartbeats, automatic companion shutdown and bounded restart, safe cache limits, and non-tactical diagnostics alongside the live map and adapter implementation.
+Version 1.0.7 supports original cTab 2.2.2.1, cTab Devastator Edition 2.3.0.0, and the cTab provider integrated into the 60th Solar Detachment AuxMod through one shared read-only adapter contract. It includes lifecycle heartbeats, automatic companion shutdown and bounded restart, safe cache limits, and non-tactical diagnostics alongside the live map and adapter implementation.
 
 The first edition targets:
 
@@ -54,9 +54,11 @@ The **Unit panel** shows the mission, terrain and active map source. Grid lines 
 
 - **Adaptive** starts with the map expanded. Map marker labels appear at every zoom level where they fit. Group, vehicle and cTab point names take priority over regular map labels. Zoom in for squad names, then individual AI names.
 - **Squad** puts human squad members in a scrollable strip using their team colors and gives their names priority.
-- **Command** opens the player group and vehicle list with live distances. The **Unit panel** toggle works in every view.
+- **Command** opens the **Unit panel** with live distances. The panel is available in every view.
 
-Click a symbol to inspect it. Select **Next** or click a stack again to cycle through nearby contacts. Press Escape or click empty map space to clear the selection. The blue arrow indicates your heading and remains visible with **Units** off whenever your equipment provides a position.
+**PLAYER UNITS** lists tracked human squadmates, groups with players and vehicles with players. Each cTab contact counts once, even when several players share a group or vehicle. The **Units** toolbar count also includes AI contacts. Both counts exclude your own position and stay independent of zoom.
+
+Click a symbol to inspect it. A blue **+N** above the symbol counts additional units. A gold **+N** below it counts additional map markers. Use **Next** to cycle within a stack, or select a unit directly in the panel. You can also click a marker name when a unit covers the marker. Press Escape or click empty map space to clear the selection. The blue arrow indicates your heading and remains visible with **Units** off whenever your equipment provides a position.
 
 **Follow player** stays enabled during wheel zoom and view changes. Dragging, arrow-key panning, choosing a unit from a list or using **Fit terrain** releases follow mode. **Center player** recenters once. **Muted map** starts enabled and only darkens the terrain tiles.
 
@@ -103,8 +105,8 @@ Build the complete unsigned local test mod with:
 
 The command runs the project validation suite, then creates:
 
-- `build\@cTab Web Companion Test v52` for the Arma Launcher **Local mod** action
-- `build\cTab-Web-Companion-Test-v52.zip` as a portable copy of the same folder
+- `build\@cTab Web Companion Test v55` for the Arma Launcher **Local mod** action
+- `build\cTab-Web-Companion-Test-v55.zip` as a portable copy of the same folder
 
 The generated `README_TESTING.md` contains the editor, browser, RPT, and shutdown checklist. BattlEye must remain disabled for this unsigned development smoke test.
 
@@ -128,7 +130,7 @@ standard Program Files library, pass their directory explicitly:
 .\tools\Build-PublicMod.ps1 -SigningToolsDirectory "X:\SteamLibrary\steamapps\common\Arma 3 Tools\DSSignFile"
 ```
 
-The generated Publisher folder is `build\public\1.0.6\@cTab Web Companion`.
+The generated Publisher folder is `build\public\1.0.7\@cTab Web Companion`.
 PBO signature verification and BattlEye approval of the native binaries remain
 separate release checks.
 

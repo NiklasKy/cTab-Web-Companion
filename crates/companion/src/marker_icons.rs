@@ -142,7 +142,7 @@ impl MarkerIconService {
             .unwrap_or_default()
     }
 
-    pub(crate) fn terrain_archives(
+    pub(crate) fn terrain_index(
         &self,
         source: &ctab_web_protocol::LocalSource,
     ) -> Option<(String, Vec<PboLocation>)> {
@@ -168,22 +168,7 @@ impl MarkerIconService {
             };
             self.mod_index(root, &reference).ok()?.as_ref().clone()
         };
-        let (folder, _) = wrp.rsplit_once('\\')?;
-        let matches = index
-            .into_iter()
-            .filter(|archive| {
-                folder == archive.prefix
-                    || folder
-                        .strip_prefix(&archive.prefix)
-                        .is_some_and(|tail| tail.starts_with('\\'))
-                    || archive
-                        .prefix
-                        .strip_prefix(folder)
-                        .is_some_and(|tail| tail.starts_with('\\'))
-                    || (base && archive.prefix == "a3\\map_data")
-            })
-            .collect();
-        Some((wrp, matches))
+        Some((wrp, index))
     }
 
     fn mod_index(

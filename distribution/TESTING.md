@@ -1,4 +1,4 @@
-# cTab Web Companion Local Test v52
+# cTab Web Companion Local Test v55
 
 This is an unsigned local development build. It is not a Workshop release and has not been approved by BattlEye.
 
@@ -6,7 +6,7 @@ This is an unsigned local development build. It is not a Workshop release and ha
 
 1. Close Arma 3 and any previous `ctab-web-companion.exe` process.
 2. Keep BattlEye disabled for this local editor smoke test.
-3. In the Arma 3 Launcher, add the complete `@cTab Web Companion Test v52` folder as a local mod. Disable the Workshop copy and older cWEB test builds for this run.
+3. In the Arma 3 Launcher, add the complete `@cTab Web Companion Test v55` folder as a local mod. Disable the Workshop copy and older cWEB test builds for this run.
 4. Confirm the Arma 3 Launcher displays the 512-pixel cWEB logo without a missing-picture warning.
 5. Enable original `cTab` 2.2.2.1, cTab Devastator Edition 2.3.0.0, or the 60th Solar Detachment AuxMod together with this test mod, then start the 64-bit Arma 3 client. Load only one cTab provider at a time.
 
@@ -28,9 +28,9 @@ This is an unsigned local development build. It is not a Workshop release and ha
 14. Move a BFT contact, change its group, enter or leave a vehicle, respawn it, and delete it. Membership should reconcile within a few seconds and movement should update at approximately 4 Hz.
 15. Change a tracked group's size across the cTab team/squad/section thresholds. The black size dots must update within approximately two seconds without refreshing the page.
 16. Create cTab user markers with a group-size overlay and reported movement direction. Confirm creation, update, deletion, and browser refresh behavior.
-17. Confirm **Adaptive** starts with the panel closed. Switch to **Squad** for the team strip and **Command** for the group and vehicle list. Check that the view switch keeps the current center, zoom, follow state and tile filter. Select a list entry and verify the map locates the contact, shows its distance and releases following.
+17. Confirm **Adaptive** starts with the panel closed. Switch to **Squad** for the team strip and **Command** for the unit list. Check that the view switch keeps the current center, zoom, follow state and tile filter. Select a list entry and verify the map locates the contact, shows its distance and releases following.
 18. Toggle **Unit panel**, **Units**, **Markers**, **Grid**, **BFT names**, and **Muted map** independently. In a narrow window, use the left/right arrows or the ordinary mouse wheel over the toolbar to reach every control, including **Center player** and **Fit terrain**. Test keyboard navigation with Tab, Left/Right, Home, and End. Widen the window and confirm the scroll arrows disappear when everything fits.
-19. In **Command**, confirm the left **PLAYER UNITS** panel lists friendly groups and tracked vehicles containing a human player, excludes AI-only contacts and individual squad members, and fits each consistently sized tactical symbol without clipping. Its narrow dark custom scrollbar and right content gutter must remain visible while the list scrolls, and system source text must wrap instead of widening the panel. Per-row coordinates and presence dots must not appear.
+19. Open **PLAYER UNITS** in each view. Confirm tracked human squadmates appear first, followed by groups and vehicles containing players. Exclude your position and AI-only contacts. Check that symbols fit without clipping and the list scrolls without widening the panel. Per-row coordinates and presence dots must stay hidden.
 20. Collapse the left panel and confirm the map uses the released space. Reopen it with the floating **Units** control at the bottom-left map edge.
 21. Confirm BFT symbols use bright blue while their names remain readable in compact dark labels over both bright and dark terrain. Disabling **BFT names** must keep the symbols visible.
 22. Confirm **Muted map** starts enabled. On a near-white terrain confirm the switch darkens and desaturates only the terrain tiles without muting the grid, unit symbols, marker symbols, or labels.
@@ -59,9 +59,18 @@ This is an unsigned local development build. It is not a Workshop release and ha
 
 ## cTab BFT vehicle icons
 
+Check a helicopter and a plane in the panel and on the map. Each should have one NATO symbol without the circular TAD contact and heading line. Nearby infantry groups must retain their size indicator.
+
 1. Track a wheeled mechanized infantry vehicle with the cTab icon `\cTab\img\b_mech_inf_wheeled.paa` and an infantry group with an Arma icon.
 2. Compare both contacts in cTab and the browser. The vehicle should show its wheeled symbol with the **AI** badge below it for an AI crew. The infantry group should retain its own symbol and group overlay.
 3. Refresh the browser, toggle **Units** and check the same contacts on a paired device if available.
+
+## Nearby Contacts
+
+1. Compare a human squadmate, a mixed group and a player vehicle at nearby positions. Check the same three panel entries and distances at every zoom. Your position stays separate. A group or vehicle counts once regardless of crew size.
+2. Zoom in and out with nearby contacts. The player arrow, unit and vehicle icons and group size indicators should keep their screen size. Move contacts closer together. Units stack when their centers are less than 10 CSS pixels apart in overview, 8 at intermediate zoom or 6 at close zoom. At 12 pixels you should be able to select each neighbor by its center, including near your arrow.
+3. Place two icons on a unit sharing your position. Check a blue **+1** above the arrow and a gold **+1** below. Use **Next** to cycle each pair separately. Click a visible marker name to reach a covered icon. Toggle **Markers** and **Units** independently and check the remaining count.
+4. Choose a stacked squadmate in the panel, move them clear and check that the distance updates and the stack disappears. In **Squad**, focus a strip button and check that a roster update preserves keyboard focus in the strip.
 
 ## AI Contacts
 
@@ -82,8 +91,8 @@ This is an unsigned local development build. It is not a Workshop release and ha
    tracked UAV, active human pilot or gunner control keeps it in the panel;
    a terminal connection without an active control role does not.
 5. Repeat with original cTab, Devastator, and the 60th Solar provider. If only
-   AI contacts are available, the panel should explain that no player groups
-   or vehicles are available while the map continues displaying AI contacts.
+   AI contacts are available, the panel should explain that no player contacts
+   are available while the map continues displaying AI contacts.
 
 ## Metis Marker Components
 
@@ -178,6 +187,7 @@ Run these checks while the browser remains open. Each equipment change should ta
    - Remove map access while local tiles are loading. No satellite imagery should remain. Re-equip the map and verify the current terrain loads again.
 5. On Kamino, Jabiim, and G.O.S N'Djenahoud, confirm the terrain image, coordinate grid, player, BFT entities, and markers share the same Arma-local `0..worldSize` coordinate space despite the non-zero PlanOps raster origin.
 6. On Vidda (`blud_vidda`, 12,288 metres), confirm the satellite map loads instead of the grid fallback. Compare player and marker positions with Arma, zoom across several levels, and reopen the browser to verify cached tiles. Atlas currently provides only a satellite layer for this terrain.
+7. With AORAKI3 loaded, open Aoraki (Snow) (`usec_aoraki`, 20,480 metres). When Atlas has no coverage, expect **Aoraki (Snow) - local satellite**. Check the overview, both map edges and a recognizable valley at close zoom. Toggle **Muted map** and refresh the browser. The terrain and contact positions should stay aligned.
 
 When reporting a terrain failure, note the map source message and remove the Arma
 `-noLogs` launch option before collecting a new RPT. A startup-only RPT cannot

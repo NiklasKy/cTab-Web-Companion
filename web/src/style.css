@@ -491,6 +491,7 @@ body { background: #080d10; }
   font-size: 0;
 }
 .arma-marker-label .contact-button { width: 100%; height: 100%; border-radius: 2px; }
+.marker-name-action { pointer-events: auto; cursor: pointer; }
 .contact-button:hover, .contact-button:focus-visible, .contact-selected .contact-button {
   outline: 2px solid #ffe4a3;
   outline-offset: 1px;
@@ -509,6 +510,11 @@ body { background: #080d10; }
 }
 .own-position-marker .contact-button:not(:empty) { transform: translate(8px, -30px); }
 .own-position-marker .contact-button:not(:empty)::after { left: -24px; top: 14px; }
+.arma-marker-icon .contact-button:not(:empty) {
+  background: #ffe4a3;
+  transform: translate(calc(-100% - 8px), 13px);
+}
+.arma-marker-icon .contact-button:not(:empty)::after { left: auto; right: -24px; top: -29px; }
 .contact-button:not(:empty)::after {
   content: ""; position: absolute; width: 30px; height: 30px; left: -20px; top: 8px;
 }

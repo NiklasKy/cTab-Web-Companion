@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import L from "leaflet";
+import { BftDisplay } from "./bft-display";
 import {
   catalogDisplayMaxZoom,
   createArmaMarkerIcon,
@@ -39,6 +40,43 @@ const snapshot: SessionSnapshot = Object.freeze({
 });
 
 describe("original cTab BFT icons", () => {
+  it("keeps the same icon styling as zoom brings unstacked units closer together", () => {
+    const root = document.createElement("div");
+    root.getBoundingClientRect = () => new DOMRect(0, 0, 800, 600);
+    const map = L.map(root, { crs: L.CRS.Simple, zoomAnimation: false }).setView([0, 0], 1);
+    const display = new BftDisplay(() => undefined, () => undefined);
+    const player = { ...snapshot.entities[0]!, position: { x: 0, y: 0 } };
+    const member = { ...player, id: "member", kind: "bft_unit" as const, position: { x: 12, y: 0 } };
+    const entities = [player, member];
+    const layers = new Map(entities.map(entity => [
+      entity.id, L.marker([0, entity.position.x], {
+        icon: entity.kind === "player" ? createOwnPositionIcon(0) : createCtabEntityIcon(entity, "a".repeat(64))
+      }).addTo(map)
+    ]));
+    const iconClasses = (zoom: number) => {
+      map.setZoom(zoom);
+      display.render(map, { ...snapshot, entities }, layers, new Map());
+      return [...layers.values()].map(layer => layer.getElement()!.className);
+    };
+    try {
+      const separated = iconClasses(1); // 24 px apart
+      expect(iconClasses(0)).toEqual(separated); // 12 px apart
+    } finally {
+      map.remove();
+    }
+  });
+
+  it.each(["b_air", "b_plane"])("displays %s without the alternative TAD air contact on top", icon => {
+    const vehicle = {
+      ...snapshot.entities[0]!, id: "ctab-original-vehicle:1:3", kind: "bft_vehicle" as const,
+      icon_path: "\\A3\\ui_f\\data\\map\\markers\\nato\\" + icon + ".paa",
+      overlay_icon_path: JSON.stringify(["ctab_mod_icon_v1", "@cTab", "871504836", "", "\\cTab\\img\\icon_air_contact_ca.paa"])
+    };
+    const root = createCtabEntityIcon(vehicle, "viewer").options.html as HTMLElement;
+    expect(root.querySelector(".ctab-bft-primary img")?.getAttribute("src")).toContain("/primary/");
+    expect(root.querySelector(".ctab-bft-overlay")).toBeNull();
+  });
+
   it("uses token-scoped local primary and overlay icon URLs", () => {
     const token = "b".repeat(64);
     const icon = createCtabEntityIcon({
@@ -139,6 +177,37 @@ describe("original cTab BFT icons", () => {
 afterEach(() => {
   vi.unstubAllGlobals();
   document.body.replaceChildren();
+});
+
+describe("overlapping contact buttons", () => {
+  it("uses the nearest center for pointer clicks and preserves badge and keyboard targets", () => {
+    const display = new BftDisplay(() => undefined, () => undefined);
+    const next = vi.spyOn(display, "next").mockImplementation(() => undefined);
+    const icon = (id: string, x: number) => {
+      const root = document.createElement("span");
+      display.attachButton(root, id, id);
+      root.getBoundingClientRect = () => new DOMRect(x - 15, 35, 30, 30);
+      return root.querySelector("button")!;
+    };
+    const player = icon("player", 50);
+    const squadmate = icon("member", 62);
+    // The own-position pane is above the unit pane even at a neighbor's center.
+    const hits = vi.fn(() => [player, squadmate]);
+    Object.defineProperty(document, "elementsFromPoint", { configurable: true, value: hits });
+    try {
+      const click = () => player.dispatchEvent(new MouseEvent("click", { clientX: 62, clientY: 50, detail: 1 }));
+      click();
+      expect(next).toHaveBeenLastCalledWith("member");
+      player.click();
+      expect(next).toHaveBeenLastCalledWith("player");
+      player.textContent = "+1";
+      player.getBoundingClientRect = () => new DOMRect(58, 40, 20, 17);
+      click();
+      expect(next).toHaveBeenLastCalledWith("player");
+    } finally {
+      Reflect.deleteProperty(document, "elementsFromPoint");
+    }
+  });
 });
 
 describe("tactical map startup", () => {

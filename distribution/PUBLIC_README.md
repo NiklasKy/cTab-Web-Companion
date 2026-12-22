@@ -1,6 +1,6 @@
 # cTab Web Companion (cWEB)
 
-Version 1.0.6 displays the cTab contacts and Arma markers visible to your
+Version 1.0.7 displays the cTab contacts and Arma markers visible to your
 local player. View the read-only map on the game PC or pair another device
 on your private network.
 
@@ -17,11 +17,11 @@ on your private network.
 Load cWEB together with a supported cTab edition. The companion starts with
 Arma and opens the browser when you enter a mission. If PlanOps Atlas has no
 usable coverage, cWEB looks for a matching satellite layer in your Arma
-installation or loaded terrain mods. If neither source is available, the
-terrain grid and permitted overlays remain visible.
+installation or loaded terrain mods, including Aoraki (Snow) from AORAKI3.
+If neither source is available, the terrain grid and permitted overlays remain visible.
 
 Choose **Adaptive** to see marker names wherever they fit, **Squad** for a
-strip of team members or **Command** for the group and vehicle list with live
+strip of team members or **Command** for the unit list with live
 distances. Click a symbol to inspect it. Use **Next** to cycle through nearby
 contacts. **Muted map** darkens bright terrain without dimming markers.
 
@@ -34,8 +34,11 @@ Marker edits and deletions are also checked against periodic complete map update
 Large updates are assembled before replacing the visible inventory, preserving
 existing symbols throughout the periodic reconciliation.
 
-The left **PLAYER UNITS** panel lists groups and vehicles containing human
-players. AI-only contacts remain on the map with an **AI** badge, including when
+The **PLAYER UNITS** panel lists tracked human squadmates and each group or
+vehicle containing a player. Each contact counts once at every zoom level.
+Blue **+N** badges count additional units and gold badges count additional
+map markers. Select **Next** to cycle through the corresponding stack.
+AI-only contacts remain on the map with an **AI** badge, including when
 BFT names are hidden. Open **Unit panel** to see the mission, terrain and map
 source. Hover over a long mission title to see its complete name.
 
